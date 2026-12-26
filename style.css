@@ -1,5 +1,6 @@
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
 html, body { position: fixed; inset: 0; overflow: hidden; background: #09070e; color: #f4ecdf; font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", monospace; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
+#stage { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 0 0; overflow: hidden; }
 [hidden] { display: none !important; }
 #view { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
 #safe { position: fixed; visibility: hidden; pointer-events: none; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
@@ -22,13 +23,14 @@ html, body { position: fixed; inset: 0; overflow: hidden; background: #09070e; c
 .bars b { font-size: 22px; vertical-align: -3px; }
 .bars .hp b { color: #6dff9a; } .bars .hp.low b { color: #ff5a48; animation: blink .6s infinite alternate; }
 .bars .armor b { color: #7cc8ff; } .bars .ammo { margin-left: auto; } .bars .ammo b { color: #ffd23e; }
+.bars.compact { gap: 7px; font-size: 9px; } .bars.compact b { font-size: 17px; } .bars.compact .ammo span { display: none; }
 .bars .keys { display: flex; gap: 5px; }
 .bars .keys i { width: 10px; height: 18px; border-radius: 3px; background: rgba(255, 255, 255, .14); }
 .bars .keys i.red { background: #ff4a3c; } .bars .keys i.blue { background: #4c90ff; } .bars .keys i.yellow { background: #ffd83c; }
 .stick { width: 112px; height: 112px; margin: -56px; border: 2px solid rgba(255, 240, 220, .35); border-radius: 50%; background: rgba(12, 9, 18, .25); }
 .stick i { position: absolute; left: 32px; top: 32px; width: 44px; height: 44px; border-radius: 50%; background: rgba(255, 240, 220, .55); }
 .hint { left: 0; font-size: 12px; opacity: .8; text-shadow: 0 1px 3px #000; }
-.message { left: 0; right: 0; top: 27%; text-align: center; font-weight: 800; font-size: clamp(14px, 4.6vh, 22px); padding: 0 80px; text-shadow: 0 2px 4px #000, 0 0 12px #000; opacity: 0; transition: opacity .35s; }
+.message { left: 0; right: 0; top: 27%; text-align: center; font-weight: 800; font-size: clamp(14px, calc(4.6 * var(--vh, 1vh)), 22px); padding: 0 80px; text-shadow: 0 2px 4px #000, 0 0 12px #000; opacity: 0; transition: opacity .35s; }
 .message.on { opacity: 1; }
 .boss { left: 30%; right: 30%; top: 62px; height: 10px; border: 1px solid #000; background: rgba(0, 0, 0, .6); }
 .boss i { display: block; height: 100%; background: linear-gradient(#ffb84a, #e0431b); }
@@ -40,12 +42,12 @@ html, body { position: fixed; inset: 0; overflow: hidden; background: #09070e; c
 
 #screen { position: absolute; inset: 0; display: grid; place-items: center; }
 #screen[data-screen=""] { display: none; }
-#screen > div { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(8px, 3vh, 16px); padding: 8px calc(72px + var(--right, env(safe-area-inset-right, 0px))) 8px calc(72px + var(--left, env(safe-area-inset-left, 0px))); width: 100%; height: 100%; text-align: center; background: rgba(9, 7, 14, .74); }
+#screen > div { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(8px, calc(3 * var(--vh, 1vh)), 16px); padding: 8px calc(72px + var(--right, env(safe-area-inset-right, 0px))) 8px calc(72px + var(--left, env(safe-area-inset-left, 0px))); width: 100%; height: 100%; text-align: center; background: rgba(9, 7, 14, .74); }
 #screen .clear { background: linear-gradient(rgba(9, 7, 14, .72), rgba(9, 7, 14, .3) 45%, rgba(9, 7, 14, .82)); }
 #screen .solid { background: #0c0914; }
-h1 { font-size: clamp(38px, 15vh, 76px); line-height: .95; letter-spacing: -.02em; font-weight: 900; color: #ffb35c; text-shadow: 0 3px 0 #a52c10, 0 6px 0 #4d1409, 0 0 34px rgba(224, 67, 27, .8); }
-h2 { font-size: clamp(22px, 8vh, 38px); font-weight: 900; color: #ffb35c; text-shadow: 0 2px 0 #7c200d; }
-p { font-size: clamp(12px, 4vh, 16px); line-height: 1.45; max-width: 46ch; }
+h1 { font-size: clamp(38px, calc(15 * var(--vh, 1vh)), 76px); line-height: .95; letter-spacing: -.02em; font-weight: 900; color: #ffb35c; text-shadow: 0 3px 0 #a52c10, 0 6px 0 #4d1409, 0 0 34px rgba(224, 67, 27, .8); }
+h2 { font-size: clamp(22px, calc(8 * var(--vh, 1vh)), 38px); font-weight: 900; color: #ffb35c; text-shadow: 0 2px 0 #7c200d; }
+p { font-size: clamp(12px, calc(4 * var(--vh, 1vh)), 16px); line-height: 1.45; max-width: 46ch; }
 .row { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; }
 #screen button { min-height: 48px; min-width: 56px; padding: 0 20px; font: inherit; font-weight: 800; font-size: 15px; color: #f4ecdf; background: rgba(40, 32, 52, .95); border: 2px solid #6a5a7c; border-radius: 10px; touch-action: manipulation; }
 #screen button.main { background: #e0431b; border-color: #ff9a6a; font-size: 19px; min-height: 56px; padding: 0 34px; }
@@ -53,9 +55,15 @@ p { font-size: clamp(12px, 4vh, 16px); line-height: 1.45; max-width: 46ch; }
 #screen button:active { transform: scale(.96); }
 .stats { display: flex; gap: 26px; font-size: 12px; } .stats b { display: block; font-size: 24px; color: #ffd23e; }
 #screen canvas.full { image-rendering: pixelated; }
-#screen button.close { position: absolute; right: max(12px, env(safe-area-inset-right)); bottom: 14px; }
+#screen button.close { position: absolute; right: calc(12px + var(--right, 0px)); bottom: 14px; }
 .loading { opacity: .7; }
 .phone { width: 58px; height: 104px; border: 5px solid #ffb35c; border-radius: 13px; animation: turn 2.4s ease-in-out infinite; position: relative; margin: 20px 0; }
 .phone::after { content: ""; position: absolute; left: 50%; bottom: 5px; width: 16px; height: 4px; margin-left: -8px; border-radius: 2px; background: #ffb35c; }
 @keyframes turn { 0%, 20% { transform: rotate(0); } 55%, 85% { transform: rotate(-90deg); } 100% { transform: rotate(0); } }
 @keyframes blink { to { opacity: .4; } }
+/* Aviso de girar: única tela mostrada em pé, abaixo dos botões do app. */
+#screen .upright { padding: calc(104px + env(safe-area-inset-top, 0px)) 20px 16px; gap: 12px; }
+.upright h2 { font-size: clamp(22px, 7.4vw, 34px); max-width: 14ch; }
+.upright .phone { margin: 0 24px; flex: none; }
+.upright button { margin-top: 6px; }
+@media (max-height: 560px) { .upright .phone { width: 42px; height: 74px; } }

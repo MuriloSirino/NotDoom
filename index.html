@@ -8,9 +8,11 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <canvas id="view"></canvas>
-  <div id="hud" hidden></div>
-  <div id="screen" data-screen="loading"><p class="loading">Carregando…</p></div>
+  <div id="stage">
+    <canvas id="view"></canvas>
+    <div id="hud" hidden></div>
+    <div id="screen" data-screen="loading"><p class="loading">Carregando…</p></div>
+  </div>
   <div id="safe"></div>
   <script src="playloop.js"></script>
   <script type="module" src="js/main.js"></script>

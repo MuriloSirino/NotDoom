@@ -18,6 +18,7 @@ const quality = createQuality();
 
 let renderer = null;
 let layout = null;
+let turned = false; // a pessoa girou o celular, mas a tela continuou em pé
 let game = createGame({}); // cenário do menu até a partida começar
 let mode = 'loading'; // loading, menu, badsave, play, dead, won, unsupported
 let held = null; // o que segura a partida: tap, pause, map, confirm
@@ -39,7 +40,7 @@ function currentScreen() {
   if (held === 'confirm') return ['confirm'];
   if (mode === 'badsave') return ['badsave', { reason: badReason }];
   if (mode === 'menu') return ['menu', { hasSave: hasSave() }];
-  if (mode === 'play') return held ? [held, { sens, game }] : [null];
+  if (mode === 'play') return held ? [held, { sens, game, layout }] : [null];
   if (endTimer > 0) return [null];
   if (mode === 'dead') return ['dead', { hasSave: hasSave() }];
   const { time, score, secrets } = game.state;
@@ -132,16 +133,28 @@ function frame(now) {
 function resize() {
   const css = getComputedStyle($('safe'));
   const px = (side) => parseFloat(css[`padding${side}`]) || 0;
-  layout = computeLayout(innerWidth, innerHeight, { top: px('Top'), right: px('Right'), bottom: px('Bottom'), left: px('Left') });
+  const insets = { top: px('Top'), right: px('Right'), bottom: px('Bottom'), left: px('Left') };
+  if (innerWidth >= innerHeight) turned = false; // o app girou de verdade
+  layout = turned
+    ? computeLayout(innerHeight, innerWidth, { top: insets.right, right: insets.bottom, bottom: insets.left, left: insets.top }, true)
+    : computeLayout(innerWidth, innerHeight, insets);
+  const stage = $('stage').style;
+  stage.width = `${layout.w}px`;
+  stage.height = `${layout.h}px`;
+  stage.transform = turned ? `translateX(${innerWidth}px) rotate(90deg)` : 'none';
+  stage.setProperty('--vh', `${layout.h / 100}px`);
+  stage.setProperty('--left', `${turned ? insets.top + 40 : insets.left}px`);
+  stage.setProperty('--right', `${turned ? insets.bottom : insets.right}px`);
   input.setLayout(layout);
   hud.layout(layout);
-  renderer?.resize(innerWidth, innerHeight);
+  renderer?.resize(layout.w, layout.h);
   if (layout.portrait && mode === 'play' && !held) held = 'tap';
   refresh();
 }
 
 const hold = (name) => { held = name; refresh(); };
 
+hud.on('turned', () => { turned = true; resize(); });
 hud.on('play', begin);
 hud.on('continue', begin);
 hud.on('again', () => { store(emptySave(sens)); begin(); });
@@ -187,12 +200,12 @@ async function load() {
 }
 
 resize();
-bindInput(canvas, input);
+bindInput(canvas, input, (x, y) => (turned ? [y, innerWidth - x] : [x, y]));
 const loading = load();
 let supported = true;
 try {
   renderer = createRenderer(canvas, game.world.map);
-  renderer.resize(innerWidth, innerHeight);
+  renderer.resize(layout.w, layout.h);
   renderer.setGame(game);
 } catch (error) {
   console.warn('WebGL indisponível', error);
@@ -204,5 +217,5 @@ platform.ready();
 requestAnimationFrame(frame);
 
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__game = { get game() { return game; }, get layout() { return layout; }, get sens() { return sens; }, audio };
+  window.__game = { get game() { return game; }, get layout() { return layout; }, get sens() { return sens; }, audio, input };
 }

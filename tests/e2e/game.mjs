@@ -70,6 +70,63 @@ const tests = {
     }
   },
 
+  async 'botão Já girei desenha o jogo deitado com a tela presa em pé'() {
+    for (const [width, height] of [[320, 440], [390, 844]]) {
+      const page = await openGame({ size: { width, height } });
+      await waitScreen(page, 'rotate');
+      assert.match(await page.textContent('#screen'), /Já girei/);
+      if (shots) await page.screenshot({ path: `${shots}/turn-ask${width}.png` });
+      await tap(page, 'turned');
+      const fits = () => page.evaluate(() => {
+        const app = [[0, 0, 64, 104], [innerWidth - 64, 0, innerWidth, 64]];
+        return [...document.querySelectorAll('#screen h1, #screen h2, #screen p, #screen button')].filter((n) => {
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          const r = n.tagName === 'BUTTON' ? n.getBoundingClientRect() : range.getBoundingClientRect();
+          return r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight
+            || app.some(([x0, y0, x1, y1]) => r.left < x1 && r.right > x0 && r.top < y1 && r.bottom > y0);
+        }).map((n) => n.textContent);
+      });
+      await waitScreen(page, 'menu');
+      assert.deepEqual(await fits(), [], `menu ${width}`);
+      if (shots) await page.screenshot({ path: `${shots}/turn-menu${width}.png` });
+      await play(page);
+      const l = await layoutOf(page);
+      assert.deepEqual([l.w, l.h, l.portrait], [height, width, false]);
+      const at = (x, y) => [width - y, x]; // do desenho deitado para a tela em pé
+      const before = await read(page);
+      const [fx, fy] = middle(l.fire);
+      await page.touch('touchStart', [[1, ...at(130, 160)]]);
+      await page.touch('touchMove', [[1, ...at(130, 100)]]);
+      await page.touch('touchStart', [[1, ...at(130, 100)], [2, ...at(fx, fy)]]);
+      await page.touch('touchMove', [[1, ...at(130, 100)], [2, ...at(fx - 60, fy)]]);
+      await page.waitForTimeout(500);
+      if (shots) await page.screenshot({ path: `${shots}/turn-play${width}.png` });
+      const stick = await page.evaluate(() => window.__game.input.stick.y);
+      assert(stick < -0.99, `alavanca para cima: ${stick}`);
+      const after = await read(page);
+      assert(Math.abs(after.angle - before.angle + 0.39) < 0.02, `girou ${after.angle - before.angle}`);
+      assert(Math.hypot(after.x - before.x, after.y - before.y) > 0.3, 'andou');
+      await page.touch('touchEnd', []);
+      const spill = await page.evaluate(() => { const b = document.querySelector('.bars'); return b.scrollWidth - b.clientWidth; });
+      assert(spill <= 0, `barra de vida cabe: ${spill}`);
+      await page.touch('touchStart', [[3, ...at(...middle(l.pause))]]);
+      await page.touch('touchEnd', []);
+      await waitScreen(page, 'pause');
+      assert.deepEqual(await fits(), [], `pausa ${width}`);
+      if (shots) await page.screenshot({ path: `${shots}/turn-pause${width}.png` });
+      // Se o app girar de verdade, o desenho volta ao normal e a partida continua.
+      const { time } = await read(page);
+      await page.setViewportSize({ width: height, height: width });
+      await tap(page, 'resume');
+      await waitScreen(page, null);
+      await page.waitForTimeout(200);
+      assert((await read(page)).time > time);
+      assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#stage')).transform), 'none');
+      await page.finish();
+    }
+  },
+
   async 'três dedos andam, olham e atiram; start só na primeira ação'() {
     const page = await openGame();
     await play(page);
@@ -280,8 +337,8 @@ const tests = {
     const page = await openGame({ size: { width: 568, height: 320 }, options: { saved: { v: 2 } } });
     await waitScreen(page, 'badsave');
     const bad = await page.evaluate(() => {
-      document.querySelector('#screen').style.setProperty('--left', '47px');
-      document.querySelector('#screen').style.setProperty('--right', '47px');
+      document.querySelector('#stage').style.setProperty('--left', '47px');
+      document.querySelector('#stage').style.setProperty('--right', '47px');
       return [...document.querySelectorAll('#screen h2, #screen p, #screen button')].map((n) => {
         const range = document.createRange();
         range.selectNodeContents(n);

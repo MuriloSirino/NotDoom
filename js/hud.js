@@ -115,7 +115,7 @@ export function createHud(hudRoot, screenRoot) {
   const button = (action, label, main) => `<button data-action="${action}" class="${main ? 'main' : ''}">${label}</button>`;
   const SCREENS = {
     loading: () => '<p class="loading">Carregando…</p>',
-    rotate: () => '<div class="solid"><div class="phone"></div><h2>Vire o celular para jogar</h2><p>O Setor Zero é jogado com a tela deitada.</p></div>',
+    rotate: () => '<div class="solid upright"><div class="phone"></div><h2>Vire o celular para jogar</h2><p>O Setor Zero é jogado com a tela deitada.</p>' + button('turned', 'Já girei', true) + '</div>',
     menu: (d) => `<div class="clear"><h1>SETOR ZERO</h1><p>Ache as chaves. Fuja vivo.</p>${button('play', d.hasSave ? 'Continuar' : 'Jogar', true)}
       ${d.hasSave ? button('restart', 'Começar do zero') : '<p>Esquerda: andar · Direita: olhar · TIRO: segure e arraste para mirar</p>'}</div>`,
     tap: () => `<div><h2>Pausado</h2>${button('resume', 'Toque para continuar', true)}</div>`,
@@ -149,13 +149,14 @@ export function createHud(hudRoot, screenRoot) {
       screenRoot.innerHTML = name ? SCREENS[name](data) : '';
       if (name !== 'map') return;
       const canvas = screenRoot.querySelector('canvas');
-      const room = Math.min(innerHeight - 16, innerWidth - 170);
+      const room = Math.min(data.layout.h - 16, data.layout.w - 220);
       const cell = Math.max(3, Math.floor((room * 2) / SIZE));
       drawMap(canvas, data.game, { x0: 0, y0: 0, cells: SIZE, cell });
       canvas.style.width = canvas.style.height = `${Math.min(room, (cell * SIZE) / 2)}px`;
     },
     setVisible(visible) { hudRoot.hidden = !visible; },
     layout(l) {
+      bars.classList.toggle('compact', l.bars.w < 340);
       for (const [node, name] of [[fire, 'fire'], [weapon, 'weapon'], [pause, 'pause'], [map, 'map'], [objective, 'objective'], [bars, 'bars']]) place(node, l[name]);
     },
     reset() { messageTime = painLevel = gainLevel = fromLevel = mapTimer = 0; },

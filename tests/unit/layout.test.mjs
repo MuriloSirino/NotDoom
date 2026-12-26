@@ -27,3 +27,17 @@ test('em pé pede para virar', () => {
   assert.equal(computeLayout(390, 844, { top: 47, right: 0, bottom: 34, left: 0 }).portrait, true);
   assert.equal(computeLayout(500, 500, { top: 0, right: 0, bottom: 0, left: 0 }).portrait, false);
 });
+
+for (const [w, h] of [[440, 320], [568, 320], [844, 390], [930, 430]]) {
+  test(`jogo desenhado de lado (${w}x${h}) desvia dos botões do app`, () => {
+    // Com a tela presa em pé, os cantos do app caem no lado esquerdo do desenho.
+    const l = computeLayout(w, h, { top: 0, right: 0, bottom: 0, left: 0 }, true);
+    const names = ['fire', 'weapon', 'map', 'pause', 'bars', 'objective'];
+    const app = [{ x: 0, y: 0, w: 64, h: 64 }, { x: 0, y: h - 64, w: 104, h: 64 }];
+    names.forEach((n, i) => {
+      for (const m of names.slice(i + 1)) assert(!overlap(l[n], l[m]), `${n} sobre ${m}`);
+      for (const corner of app) assert(!overlap(l[n], corner), `${n} no canto do app`);
+      assert(l[n].x >= 0 && l[n].y >= 0 && l[n].x + l[n].w <= w && l[n].y + l[n].h <= h, `${n} fora da tela`);
+    });
+  });
+}

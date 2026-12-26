@@ -84,13 +84,14 @@ export function createInput() {
   };
 }
 
-export function bindInput(el, input) {
+// toStage converte o ponto da tela para o desenho do jogo, que pode estar de lado.
+export function bindInput(el, input, toStage = (x, y) => [x, y]) {
   el.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     try { el.setPointerCapture(e.pointerId); } catch { /* o ponteiro já pode ter sumido */ }
-    input.down(e.pointerId, e.clientX, e.clientY);
+    input.down(e.pointerId, ...toStage(e.clientX, e.clientY));
   });
-  el.addEventListener('pointermove', (e) => input.move(e.pointerId, e.clientX, e.clientY));
+  el.addEventListener('pointermove', (e) => input.move(e.pointerId, ...toStage(e.clientX, e.clientY)));
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(type, (e) => input.up(e.pointerId));
   for (const type of ['touchstart', 'touchmove', 'contextmenu']) el.addEventListener(type, (e) => e.preventDefault(), { passive: false });
   addEventListener('keydown', (e) => { if (e.code === 'Tab') e.preventDefault(); input.key(e.code, true); });
