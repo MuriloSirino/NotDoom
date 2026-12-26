@@ -1,4 +1,4 @@
-export const PLAYER = { r: 0.3, speed: 5, maxHp: 100, maxArmor: 100 };
+export const PLAYER = { r: 0.25, speed: 5, maxHp: 100, maxArmor: 100 };
 
 export const WEAPONS = {
   pistol: { name: 'Pistola', damage: 12, interval: 0.28, pellets: 1, spread: 0.01, ammo: null },
