@@ -48,7 +48,8 @@ export function aimAssist(player, enemies, world) {
 }
 
 export function hurtEnemy(state, enemy, damage, rng) {
-  if (enemy.mode === 'dead') return;
+  // O chefe só pode ser ferido depois que a luta começa.
+  if (enemy.mode === 'dead' || (enemy.mode === 'sleep' && ENEMIES[enemy.type].boss)) return;
   enemy.hp -= damage;
   enemy.flash = 0.12;
   if (enemy.mode === 'sleep') enemy.mode = 'chase';

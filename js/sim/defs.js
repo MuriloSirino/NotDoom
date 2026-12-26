@@ -12,7 +12,7 @@ export const AMMO_MAX = { shells: 60, cells: 240 };
 export const ENEMIES = {
   crawler: { name: 'Rastejante', hp: 30, speed: 3.6, damage: 8, points: 10, r: 0.3, range: 1.1, windup: 0.35, rest: 0.6, melee: true },
   spitter: { name: 'Cuspidor', hp: 45, speed: 2.2, damage: 10, points: 20, r: 0.32, range: 9, keep: 5, windup: 0.5, rest: 1.6, shot: { kind: 'acid', speed: 6, count: 1 } },
-  watcher: { name: 'Vigia', hp: 60, speed: 2.6, damage: 8, points: 30, r: 0.34, range: 10, keep: 4, windup: 0.6, rest: 1.8, shot: { kind: 'bolt', speed: 8, count: 3, gap: 0.16 } },
+  watcher: { name: 'Vigia', hp: 60, speed: 2.6, damage: 8, points: 30, r: 0.34, range: 10, keep: 4, windup: 0.6, rest: 1.8, shot: { kind: 'bolt', speed: 6.5, count: 3, gap: 0.16 } },
   brute: { name: 'Bruto', hp: 180, speed: 1.5, damage: 25, points: 50, r: 0.42, range: 1.5, windup: 0.6, rest: 0.9, melee: true },
   guardian: { name: 'O Guardião', hp: 1800, speed: 2.4, damage: 22, points: 500, r: 0.6, range: 12, windup: 0.8, rest: 1.1, boss: true },
 };
@@ -24,6 +24,7 @@ export const ITEMS = {
 
 export const POINTS = { key: 200, secret: 100 };
 export const MAX_ACTIVE = 24;
+export const WAVE_ACTIVE = 8;
 export const COLOR_NAMES = { red: 'vermelha', blue: 'azul', yellow: 'amarela' };
 
 export const STORY = {
