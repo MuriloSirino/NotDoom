@@ -41,8 +41,8 @@ npm run e2e
 ## Organização
 
 - `js/sim/`: regras do jogo, sem tela nem som. O mapa fica em `mapdata.js` e os números de armas e inimigos em `defs.js`.
-- `js/render/`: imagem 3D, com texturas e criaturas desenhadas por código.
+- `js/start.js`: pede o progresso enquanto o resto do jogo baixa.
+- `js/render/`: imagem 3D em WebGL 2, sem bibliotecas, com texturas e criaturas desenhadas por código.
 - `js/platform.js`: única parte que fala com o Playloop.
-- `vendor/`: Three.js (licença MIT).
 
 Toda a arte, o som e o mapa são originais.

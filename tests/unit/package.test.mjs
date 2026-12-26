@@ -46,11 +46,21 @@ test('só tipos de arquivo aceitos, com nomes sem acento', () => {
   assert(statSync(root + 'capa.png').size <= 1_000_000, 'capa até 1 MB');
 });
 
+test('o que é baixado ao abrir cabe em internet lenta', () => {
+  const total = files.filter((f) => /^(js|vendor)\/|^(index\.html|style\.css)$/.test(f)).reduce((sum, f) => sum + statSync(root + f).size, 0);
+  assert(total < 200_000, `${total} bytes`);
+});
+
+test('todo módulo do jogo é pedido de uma vez no index.html', () => {
+  const html = read('index.html');
+  for (const file of files.filter((f) => f.startsWith('js/'))) assert(html.includes(`"${file}"`), file);
+});
+
 test('nada proibido pelo Playloop', () => {
   for (const file of files.filter((f) => /^(js\/|index\.html|style\.css)/.test(f))) {
     assert.doesNotMatch(read(file), /https?:\/\/|\b(alert|confirm|prompt)\(|window\.open|<form/, file);
   }
   for (const file of files.filter((f) => f.startsWith('js/sim/'))) {
-    assert.doesNotMatch(read(file), /three\.min|document\.|window\.|Playloop|Math\.random/, file);
+    assert.doesNotMatch(read(file), /render\/|document\.|window\.|Playloop|Math\.random/, file);
   }
 });

@@ -127,6 +127,31 @@ const tests = {
     }
   },
 
+  async 'fica pronto dentro do prazo em internet lenta e celular fraco'() {
+    const context = await browser.newContext({ viewport: PORT, hasTouch: true, isMobile: true });
+    const page = await context.newPage();
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    await cdp.send('Network.enable');
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 400, downloadThroughput: 500 * 125, uploadThroughput: 500 * 125 });
+    const began = Date.now();
+    await page.goto(server.url, { waitUntil: 'commit' });
+    await page.waitForFunction(() => window.__playloop?.count('ready') === 1, null, { timeout: 25000, polling: 100 });
+    const took = Date.now() - began;
+    assert(took < 6000, `ready em ${took} ms`);
+    await context.close();
+  },
+
+  async 'pronto antes de montar o cenário, e Jogar espera por ele'() {
+    const page = await openGame();
+    await waitScreen(page, 'menu');
+    await tap(page, 'play');
+    await waitScreen(page, null);
+    const { ready, scene } = await page.evaluate(() => window.__game.marks);
+    assert(ready < scene, `ready ${ready}, cenário ${scene}`);
+    await page.finish();
+  },
+
   async 'três dedos andam, olham e atiram; start só na primeira ação'() {
     const page = await openGame();
     await play(page);

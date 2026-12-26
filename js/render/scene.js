@@ -1,5 +1,5 @@
-import * as THREE from '../../vendor/three.min.js';
 import { SIZE, idx } from '../sim/map.js';
+import { createGL, perspective, viewMatrix } from './gl.js';
 import { COLUMNS, atlasPixels, gooColor, slot, weaponPixels } from './sprites.js';
 import { THEMES, ceilingTexture, doorTexture, floorTexture, wallTexture } from './textures.js';
 
@@ -13,8 +13,6 @@ const SPRITE_SIZE = { crawler: 0.95, spitter: 1.12, watcher: 1.05, brute: 1.3, g
 const LIGHT_COLORS = {
   plasma: [0.35, 0.85, 1.3], acid: [0.6, 1.1, 0.25], bolt: [1.2, 0.35, 0.8], fire: [1.4, 0.6, 0.2], muzzle: [1.5, 1.05, 0.55],
 };
-
-THREE.ColorManagement.enabled = false;
 
 const LIGHT_GLSL = `
   uniform vec4 uLightPos[${MAX_LIGHTS}];
@@ -31,16 +29,6 @@ const LIGHT_GLSL = `
     return sum;
   }
   vec3 fogged(vec3 color, float dist) { return mix(color, vec3(${FOG.join(',')}), 1.0 - exp(-dist * dist * 0.0055)); }`;
-
-function dataTexture({ data, size }, repeat) {
-  const t = new THREE.DataTexture(data instanceof Uint8Array ? data : new Uint8Array(data.buffer), size, size, THREE.RGBAFormat);
-  t.magFilter = THREE.NearestFilter;
-  t.minFilter = repeat ? THREE.NearestMipmapLinearFilter : THREE.NearestFilter;
-  t.generateMipmaps = repeat;
-  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.needsUpdate = true;
-  return t;
-}
 
 // Lâmpadas de teto: uma malha regular nas arenas e uma a cada poucos blocos nos corredores.
 function placeLamps(map) {
@@ -91,47 +79,33 @@ function createBatch() {
     corners.forEach((c, i) => { batch.pos.push(...c); batch.uv.push(...uvs[i]); batch.color.push(...colors[i]); batch.normal.push(...normal); });
     batch.index.push(base, base + 1, base + 2, base, base + 2, base + 3);
   };
-  batch.geometry = () => {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(batch.pos, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(batch.uv, 2));
-    g.setAttribute('aLight', new THREE.Float32BufferAttribute(batch.color, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(batch.normal, 3));
-    g.setIndex(batch.index);
-    return g;
-  };
+  batch.mesh = (gl) => gl.mesh({
+    position: { data: new Float32Array(batch.pos), size: 3 },
+    uv: { data: new Float32Array(batch.uv), size: 2 },
+    aLight: { data: new Float32Array(batch.color), size: 3 },
+    normal: { data: new Float32Array(batch.normal), size: 3 },
+  }, new Uint32Array(batch.index));
   return batch;
 }
 
 const UV = [[0, 1], [1, 1], [1, 0], [0, 0]];
 
 export function createRenderer(canvas, map) {
-  const gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
-  gl.outputColorSpace = THREE.LinearSRGBColorSpace;
-  gl.setClearColor(new THREE.Color(...FOG));
-  gl.autoClear = false;
-  const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(60, 2, 0.04, 45);
-  camera.rotation.order = 'YXZ';
+  const gl = createGL(canvas);
+  const lightPos = new Float32Array(MAX_LIGHTS * 4);
+  const lightColor = new Float32Array(MAX_LIGHTS * 3);
+  let projection = null;
 
-  const uniforms = {
-    uLightPos: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4(0, -99, 0, 1)) },
-    uLightColor: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector3()) },
-    uPulse: { value: 1 },
-  };
-
-  const worldMaterial = (texture) => new THREE.ShaderMaterial({
-    uniforms: { ...uniforms, uMap: { value: texture } },
-    vertexShader: `
-      attribute vec3 aLight; varying vec2 vUv; varying vec3 vLight; varying vec3 vPos; varying vec3 vNormal; varying float vDist;
+  const worldProgram = gl.program(`
+      attribute vec3 position; attribute vec2 uv; attribute vec3 aLight; attribute vec3 normal;
+      uniform mat4 uView; uniform mat4 uProjection; uniform float uLift;
+      varying vec2 vUv; varying vec3 vLight; varying vec3 vPos; varying vec3 vNormal; varying float vDist;
       void main() {
-        vec4 w = modelMatrix * vec4(position, 1.0);
-        vec4 v = viewMatrix * w;
-        vUv = uv; vLight = aLight; vPos = w.xyz; vNormal = normal; vDist = length(v.xyz);
-        gl_Position = projectionMatrix * v;
-      }`,
-    fragmentShader: `
-      precision highp float;
+        vec3 w = position + vec3(0.0, uLift, 0.0);
+        vec4 v = uView * vec4(w, 1.0);
+        vUv = uv; vLight = aLight; vPos = w; vNormal = normal; vDist = length(v.xyz);
+        gl_Position = uProjection * v;
+      }`, `
       uniform sampler2D uMap; uniform float uPulse;
       varying vec2 vUv; varying vec3 vLight; varying vec3 vPos; varying vec3 vNormal; varying float vDist;
       ${LIGHT_GLSL}
@@ -141,11 +115,17 @@ export function createRenderer(canvas, map) {
         vec3 lit = t.rgb * (vLight * 1.25 + dynamicLight(vPos, vNormal) * 1.5);
         vec3 c = mix(lit, t.rgb * uPulse, glow);
         gl_FragColor = vec4(fogged(c, vDist * (1.0 - glow * 0.35)), 1.0);
-      }`,
-  });
+      }`);
+  const world = []; // pares de malha e textura
 
   const lamps = placeLamps(map);
   const bake = createBaker(map, lamps);
+
+  const lampProgram = gl.program(
+    'attribute vec3 position; attribute vec3 aLight; uniform mat4 uView; uniform mat4 uProjection; varying vec3 vC; varying float vD; void main(){ vC=aLight; vec4 v=uView*vec4(position,1.0); vD=length(v.xyz); gl_Position=uProjection*v; }',
+    `varying vec3 vC; varying float vD; ${LIGHT_GLSL} void main(){ gl_FragColor=vec4(fogged(mix(vC, vec3(1.0), 0.45), vD*0.6),1.0); }`,
+  );
+  let lampMesh = null;
 
   function buildWorld() {
     const walls = THEMES.map(createBatch);
@@ -172,7 +152,7 @@ export function createRenderer(canvas, map) {
       wall(x, y + 1, [x + 1, y + 1], [x, y + 1], se, sw, [0, 0, -1]);
       wall(x - 1, y, [x, y + 1], [x, y], sw, nw, [1, 0, 0]);
     }
-    const add = (batch, texture) => { if (batch.index.length) scene.add(new THREE.Mesh(batch.geometry(), worldMaterial(dataTexture(texture, true)))); };
+    const add = (batch, texture) => { if (batch.index.length) world.push({ mesh: batch.mesh(gl), texture: gl.texture(texture, true) }); };
     THEMES.forEach((_, a) => { add(walls[a], wallTexture(a)); add(floors[a], floorTexture(a)); add(ceilings[a], ceilingTexture(a)); });
 
     const panel = createBatch();
@@ -182,22 +162,17 @@ export function createRenderer(canvas, map) {
       panel.quad([[l.x - 0.3, WALL - 0.01, l.y - 0.18], [l.x + 0.3, WALL - 0.01, l.y - 0.18], [l.x + 0.3, WALL - 0.01, l.y + 0.18], [l.x - 0.3, WALL - 0.01, l.y + 0.18]],
         UV, [c, c, c, c], white);
     }
-    const lampMaterial = new THREE.ShaderMaterial({
-      uniforms: {},
-      vertexShader: 'attribute vec3 aLight; varying vec3 vC; varying float vD; void main(){ vC=aLight; vec4 v=modelViewMatrix*vec4(position,1.0); vD=length(v.xyz); gl_Position=projectionMatrix*v; }',
-      fragmentShader: `precision highp float; varying vec3 vC; varying float vD; ${LIGHT_GLSL} void main(){ gl_FragColor=vec4(fogged(mix(vC, vec3(1.0), 0.45), vD*0.6),1.0); }`,
-    });
-    scene.add(new THREE.Mesh(panel.geometry(), lampMaterial));
+    lampMesh = panel.mesh(gl);
   }
 
   const doors = [];
   function buildDoors() {
-    const materials = {};
+    const textures = {};
     for (const d of map.doors) {
       const area = map.areas[idx(d.x, d.y)];
       const secret = d.kind === 'secret';
       const name = secret ? `secret${area}` : d.kind;
-      materials[name] ??= worldMaterial(dataTexture(secret ? wallTexture(area) : doorTexture(d.kind), true));
+      textures[name] ??= gl.texture(secret ? wallTexture(area) : doorTexture(d.kind), true);
       const alongX = map.cells[idx(d.x, d.y - 1)] === 1; // passagem no eixo x: a folha fica atravessada em y
       const depth = secret ? 0.499 : 0.12;
       const batch = createBatch();
@@ -215,27 +190,26 @@ export function createRenderer(canvas, map) {
       batch.quad([[cx - (alongX ? depth : 0.5), 0, cy - (alongX ? 0.5 : depth)], [cx + (alongX ? depth : 0.5), 0, cy - (alongX ? 0.5 : depth)],
         [cx + (alongX ? depth : 0.5), 0, cy + (alongX ? 0.5 : depth)], [cx - (alongX ? depth : 0.5), 0, cy + (alongX ? 0.5 : depth)]],
       [[0, 0.1], [0.1, 0.1], [0.1, 0], [0, 0]], [c, c, c, c], [0, -1, 0]);
-      const mesh = new THREE.Mesh(batch.geometry(), materials[name]);
-      scene.add(mesh);
-      doors.push({ id: d.id, mesh });
+      doors.push({ id: d.id, x: cx, y: cy, mesh: batch.mesh(gl), texture: textures[name] });
     }
   }
 
   // Todos os sprites saem de uma única malha instanciada.
   const spriteData = {
-    aPos: new THREE.InstancedBufferAttribute(new Float32Array(MAX_SPRITES * 4), 4), // xyz + deitado
-    aSize: new THREE.InstancedBufferAttribute(new Float32Array(MAX_SPRITES * 3), 3), // largura, altura, quadro
-    aTint: new THREE.InstancedBufferAttribute(new Float32Array(MAX_SPRITES * 4), 4), // luz + brilho próprio
+    aPos: new Float32Array(MAX_SPRITES * 4), // xyz + deitado
+    aSize: new Float32Array(MAX_SPRITES * 3), // largura, altura, quadro
+    aTint: new Float32Array(MAX_SPRITES * 4), // luz + brilho próprio
   };
-  const spriteGeometry = new THREE.InstancedBufferGeometry();
-  spriteGeometry.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3));
-  spriteGeometry.setIndex([0, 1, 2, 0, 2, 3]);
-  for (const [name, attribute] of Object.entries(spriteData)) { attribute.setUsage(THREE.DynamicDrawUsage); spriteGeometry.setAttribute(name, attribute); }
-  const sprites = new THREE.Mesh(spriteGeometry, new THREE.ShaderMaterial({
-    uniforms: { ...uniforms, uMap: { value: dataTexture(atlasPixels(), false) }, uRight: { value: new THREE.Vector3() } },
-    side: THREE.DoubleSide,
-    vertexShader: `
-      attribute vec4 aPos; attribute vec3 aSize; attribute vec4 aTint; uniform vec3 uRight;
+  const spriteMesh = gl.mesh({
+    position: { data: new Float32Array([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0]), size: 3 },
+    aPos: { data: spriteData.aPos, size: 4, each: 1 },
+    aSize: { data: spriteData.aSize, size: 3, each: 1 },
+    aTint: { data: spriteData.aTint, size: 4, each: 1 },
+  }, new Uint32Array([0, 1, 2, 0, 2, 3]));
+  const spriteTexture = gl.texture(atlasPixels(), false);
+  const spriteProgram = gl.program(`
+      attribute vec3 position; attribute vec4 aPos; attribute vec3 aSize; attribute vec4 aTint;
+      uniform mat4 uView; uniform mat4 uProjection; uniform vec3 uRight;
       varying vec2 vUv; varying vec4 vTint; varying vec3 vPos; varying float vDist;
       void main() {
         vec3 p = aPos.xyz;
@@ -245,12 +219,10 @@ export function createRenderer(canvas, map) {
         vec2 local = mix(vec2(0.004), vec2(0.996), vec2(position.x + 0.5, 1.0 - position.y));
         vUv = (vec2(col, row) + local) / ${COLUMNS}.0;
         vTint = aTint; vPos = p;
-        vec4 v = viewMatrix * vec4(p, 1.0);
+        vec4 v = uView * vec4(p, 1.0);
         vDist = length(v.xyz);
-        gl_Position = projectionMatrix * v;
-      }`,
-    fragmentShader: `
-      precision highp float;
+        gl_Position = uProjection * v;
+      }`, `
       uniform sampler2D uMap; varying vec2 vUv; varying vec4 vTint; varying vec3 vPos; varying float vDist;
       ${LIGHT_GLSL}
       void main() {
@@ -260,49 +232,34 @@ export function createRenderer(canvas, map) {
         vec3 lit = t.rgb * (vTint.rgb * 1.35 + 0.12 + dynamicLight(vPos, vec3(0.0)) * 1.2);
         vec3 self = vTint.a > 0.0 ? t.rgb * vTint.rgb : t.rgb;
         gl_FragColor = vec4(fogged(mix(lit, self, glow), vDist * (1.0 - glow * 0.4)), 1.0);
-      }`,
-  }));
-  sprites.frustumCulled = false;
+      }`);
   let spriteCount = 0;
 
   function sprite(x, h, y, w, tall, name, light, glow = 0, flat = 0) {
     if (spriteCount >= MAX_SPRITES) return;
     const i = spriteCount++;
-    spriteData.aPos.setXYZW(i, x, h, y, flat);
-    spriteData.aSize.setXYZ(i, w, tall, slot(name));
-    spriteData.aTint.setXYZW(i, light[0], light[1], light[2], glow);
+    const { aPos, aSize, aTint } = spriteData;
+    aPos[i * 4] = x; aPos[i * 4 + 1] = h; aPos[i * 4 + 2] = y; aPos[i * 4 + 3] = flat;
+    aSize[i * 3] = w; aSize[i * 3 + 1] = tall; aSize[i * 3 + 2] = slot(name);
+    aTint[i * 4] = light[0]; aTint[i * 4 + 1] = light[1]; aTint[i * 4 + 2] = light[2]; aTint[i * 4 + 3] = glow;
   }
 
-  // A arma tem cena própria, por cima de tudo.
-  const overlay = new THREE.Scene();
-  const overlayCamera = new THREE.OrthographicCamera(-1, 1, 1, 0, -1, 1);
-  const weapons = {};
-  function buildWeapons() {
-    for (const name of ['pistol', 'shotgun', 'plasma']) {
-      const material = new THREE.ShaderMaterial({
-        uniforms: { uMap: { value: dataTexture(weaponPixels(name), false) }, uLight: { value: new THREE.Vector3(1, 1, 1) } },
-        depthTest: false,
-        vertexShader: 'varying vec2 vUv; void main(){ vUv=vec2(uv.x,1.0-uv.y); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-        fragmentShader: 'precision highp float; uniform sampler2D uMap; uniform vec3 uLight; varying vec2 vUv; void main(){ vec4 t=texture2D(uMap,vUv); if(t.a<0.25) discard; gl_FragColor=vec4(t.a<0.75?t.rgb:t.rgb*uLight,1.0); }',
-      });
-      weapons[name] = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
-      weapons[name].visible = false;
-      overlay.add(weapons[name]);
-    }
-    weapons.flash = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
-      uniforms: { uColor: { value: new THREE.Vector3(1, 0.8, 0.4) }, uPower: { value: 0 } },
-      transparent: true, depthTest: false, blending: THREE.AdditiveBlending,
-      vertexShader: 'varying vec2 vUv; void main(){ vUv=uv*2.0-1.0; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-      fragmentShader: 'precision highp float; uniform vec3 uColor; uniform float uPower; varying vec2 vUv; void main(){ vec2 p=floor(vUv*16.0)/16.0; float a=atan(p.y,p.x); float r=length(p)*(1.0+0.35*sin(a*7.0)); float k=max(0.0,1.0-r)*uPower; gl_FragColor=vec4(uColor*k*2.0,k); }',
-    }));
-    weapons.flash.renderOrder = -1;
-    overlay.add(weapons.flash);
-  }
+  // A arma e o clarão são retângulos por cima de tudo. uRect: centro e tamanho, em alturas de tela.
+  const quadMesh = gl.mesh({ position: { data: new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]), size: 3 } }, new Uint32Array([0, 1, 2, 0, 2, 3]));
+  const RECT_GLSL = 'attribute vec3 position; uniform vec4 uRect; uniform float uAspect; varying vec2 vUv; vec4 place(){ vec2 p=uRect.xy+position.xy*uRect.zw; return vec4(p.x*2.0/uAspect,p.y*2.0-1.0,0.0,1.0); }';
+  const weaponProgram = gl.program(
+    `${RECT_GLSL} void main(){ vUv=vec2(position.x+0.5,0.5-position.y); gl_Position=place(); }`,
+    'uniform sampler2D uMap; uniform vec3 uLight; varying vec2 vUv; void main(){ vec4 t=texture2D(uMap,vUv); if(t.a<0.25) discard; gl_FragColor=vec4(t.a<0.75?t.rgb:t.rgb*uLight,1.0); }',
+  );
+  const flashProgram = gl.program(
+    `${RECT_GLSL} void main(){ vUv=position.xy*2.0; gl_Position=place(); }`,
+    'uniform vec3 uColor; uniform float uPower; varying vec2 vUv; void main(){ vec2 p=floor(vUv*16.0)/16.0; float a=atan(p.y,p.x); float r=length(p)*(1.0+0.35*sin(a*7.0)); float k=max(0.0,1.0-r)*uPower; gl_FragColor=vec4(uColor*k*2.0,k); }',
+  );
+  const weaponTextures = {};
+  for (const name of ['pistol', 'shotgun', 'plasma']) weaponTextures[name] = gl.texture(weaponPixels(name), false);
 
   buildWorld();
   buildDoors();
-  scene.add(sprites);
-  buildWeapons();
 
   // Luz do bloco onde o sprite está, calculada uma vez por bloco.
   const lightCache = new Map();
@@ -315,6 +272,7 @@ export function createRenderer(canvas, map) {
   let time = 0;
   let width = 2;
   let height = 1;
+  let aspect = 2;
   let quality = 0;
   let particles = [];
   let flashes = [];
@@ -328,16 +286,10 @@ export function createRenderer(canvas, map) {
 
   function applySize() {
     const ratio = Math.min(globalThis.devicePixelRatio || 1, [1.5, 1, 0.75][quality]);
-    gl.setPixelRatio(ratio);
-    gl.setSize(width, height, false);
-    const aspect = width / height;
-    camera.aspect = aspect;
+    gl.resize(width * ratio, height * ratio);
+    aspect = width / height;
     // Campo horizontal quase constante, para telas largas não distorcerem demais.
-    camera.fov = (2 * Math.atan(Math.tan((92 * Math.PI) / 360) / Math.max(1.3, aspect)) * 180) / Math.PI;
-    camera.updateProjectionMatrix();
-    overlayCamera.left = -aspect / 2;
-    overlayCamera.right = aspect / 2;
-    overlayCamera.updateProjectionMatrix();
+    projection = perspective(2 * Math.atan(Math.tan((92 * Math.PI) / 360) / Math.max(1.3, aspect)), aspect, 0.04, 45);
   }
 
   function burst(x, y, h, color, count, speed, life = 0.5, size = 0.05) {
@@ -439,12 +391,12 @@ export function createRenderer(canvas, map) {
     const allowed = quality === 2 ? 1 : MAX_LIGHTS;
     for (let i = 0; i < MAX_LIGHTS; i++) {
       const l = i < allowed ? list[i] : null;
-      uniforms.uLightPos.value[i].set(l?.x ?? 0, l ? 0.7 : -99, l?.y ?? 0, l?.reach ?? 1);
-      uniforms.uLightColor.value[i].set(...(l ? l.color.map((c) => c * l.power) : [0, 0, 0]));
+      lightPos.set(l ? [l.x, 0.7, l.y, l.reach] : [0, -99, 0, 1], i * 4);
+      lightColor.set(l ? l.color.map((c) => c * l.power) : [0, 0, 0], i * 3);
     }
   }
 
-  function placeWeapon(player, dt) {
+  function drawWeapon(player, dt, visible) {
     if (player.weapon !== shownWeapon) { swap += dt * 7; if (swap >= 1) shownWeapon = player.weapon; } else swap = Math.max(0, swap - dt * 7);
     recoil = Math.max(0, recoil - dt * 5);
     muzzle = Math.max(0, muzzle - dt * 12);
@@ -452,19 +404,26 @@ export function createRenderer(canvas, map) {
     const x = Math.sin(bob) * 0.014;
     const y = size / 2 - 0.05 - Math.abs(Math.cos(bob)) * 0.014 - recoil * 0.07 - swap * 0.45;
     const light = lightAt(player.x, player.y);
-    for (const name of ['pistol', 'shotgun', 'plasma']) {
-      const mesh = weapons[name];
-      mesh.visible = name === shownWeapon;
-      mesh.position.set(x, y, 0);
-      mesh.scale.set(size * (1 + recoil * 0.06), size * (1 + recoil * 0.06), 1);
-      mesh.material.uniforms.uLight.value.set(...light.map((v) => Math.min(1.5, 0.4 + v * 0.75 + muzzle * 0.5)));
+    if (!visible) return;
+    if (muzzle > 0) {
+      const spread = shownWeapon === 'shotgun' ? 0.6 : 0.36;
+      gl.overlay(true, true);
+      gl.use(flashProgram);
+      gl.set('uAspect', aspect);
+      gl.set('uRect', [x, y + size * (shownWeapon === 'pistol' ? 0.12 : 0.28), spread, spread]);
+      gl.set('uPower', muzzle);
+      gl.set('uColor', shownWeapon === 'plasma' ? [0.3, 0.8, 1] : [1, 0.75, 0.35]);
+      gl.draw(quadMesh);
     }
-    weapons.flash.position.set(x, y + size * (shownWeapon === 'pistol' ? 0.12 : 0.28), 0);
-    const spread = shownWeapon === 'shotgun' ? 0.6 : 0.36;
-    weapons.flash.scale.set(spread, spread, 1);
-    weapons.flash.visible = muzzle > 0;
-    weapons.flash.material.uniforms.uPower.value = muzzle;
-    weapons.flash.material.uniforms.uColor.value.set(...(shownWeapon === 'plasma' ? [0.3, 0.8, 1] : [1, 0.75, 0.35]));
+    const scale = size * (1 + recoil * 0.06);
+    gl.overlay(true);
+    gl.use(weaponProgram);
+    gl.set('uAspect', aspect);
+    gl.set('uRect', [x, y, scale, scale]);
+    gl.set('uLight', light.map((v) => Math.min(1.5, 0.4 + v * 0.75 + muzzle * 0.5)));
+    gl.set('uMap', weaponTextures[shownWeapon]);
+    gl.draw(quadMesh);
+    gl.overlay(false);
   }
 
   applySize();
@@ -480,7 +439,7 @@ export function createRenderer(canvas, map) {
       Object.assign(last, game.state.player);
     },
     render(game, events, dt, showWeapon = true) {
-      const { state, world } = game;
+      const { state, world: rules } = game;
       const { player } = state;
       time += dt;
       handle(events);
@@ -490,26 +449,40 @@ export function createRenderer(canvas, map) {
       shake = Math.max(0, shake - dt * 3.5);
       const jolt = () => (Math.random() - 0.5) * shake * 0.035;
       const fallen = state.phase === 'dead' ? 0.4 : 0;
-      camera.position.set(player.x + jolt(), EYE - fallen + Math.sin(bob * 2) * 0.012 + jolt(), player.y + jolt());
-      camera.rotation.set(0, -player.angle - Math.PI / 2, fallen ? 0.35 : jolt() * 0.4);
-      sprites.material.uniforms.uRight.value.set(-Math.sin(player.angle), 0, Math.cos(player.angle));
-      uniforms.uPulse.value = 0.92 + Math.sin(time * 2.2) * 0.08;
-      for (const d of doors) {
-        d.mesh.position.y = world.doorState.get(d.id).open * (WALL - 0.06);
-        d.mesh.visible = world.doorState.get(d.id).open < 0.98;
-      }
+      const view = viewMatrix(player.x + jolt(), EYE - fallen + Math.sin(bob * 2) * 0.012 + jolt(), player.y + jolt(),
+        -player.angle - Math.PI / 2, fallen ? 0.35 : jolt() * 0.4);
       collectSprites(state, dt);
       collectLights(state, dt);
-      spriteGeometry.instanceCount = spriteCount;
-      for (const attribute of Object.values(spriteData)) {
-        attribute.clearUpdateRanges();
-        attribute.addUpdateRange(0, spriteCount * attribute.itemSize);
-        attribute.needsUpdate = true;
+
+      const start = (program) => {
+        gl.use(program);
+        gl.set('uView', view);
+        gl.set('uProjection', projection);
+        gl.set('uLightPos', lightPos);
+        gl.set('uLightColor', lightColor);
+      };
+      gl.clear(FOG);
+      start(worldProgram);
+      gl.set('uPulse', 0.92 + Math.sin(time * 2.2) * 0.08);
+      gl.set('uLift', 0);
+      for (const part of world) { gl.set('uMap', part.texture); gl.draw(part.mesh); }
+      for (const d of doors) {
+        const { open } = rules.doorState.get(d.id);
+        if (open >= 0.98 || Math.hypot(d.x - player.x, d.y - player.y) > 30) continue;
+        gl.set('uLift', open * (WALL - 0.06));
+        gl.set('uMap', d.texture);
+        gl.draw(d.mesh);
       }
-      placeWeapon(player, dt);
-      gl.clear();
-      gl.render(scene, camera);
-      if (showWeapon && state.phase === 'play') { gl.clearDepth(); gl.render(overlay, overlayCamera); }
+      start(lampProgram);
+      gl.draw(lampMesh);
+      if (spriteCount) {
+        for (const name of Object.keys(spriteData)) spriteMesh.update(name, spriteCount);
+        start(spriteProgram);
+        gl.set('uRight', [-Math.sin(player.angle), 0, Math.cos(player.angle)]);
+        gl.set('uMap', spriteTexture);
+        gl.draw(spriteMesh, spriteCount);
+      }
+      drawWeapon(player, dt, showWeapon && state.phase === 'play');
     },
   };
 }

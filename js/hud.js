@@ -116,7 +116,7 @@ export function createHud(hudRoot, screenRoot) {
   const SCREENS = {
     loading: () => '<p class="loading">Carregando…</p>',
     rotate: () => '<div class="solid upright"><div class="phone"></div><h2>Vire o celular para jogar</h2><p>O Setor Zero é jogado com a tela deitada.</p>' + button('turned', 'Já girei', true) + '</div>',
-    menu: (d) => `<div class="clear"><h1>SETOR ZERO</h1><p>Ache as chaves. Fuja vivo.</p>${button('play', d.hasSave ? 'Continuar' : 'Jogar', true)}
+    menu: (d) => `<div class="clear"><h1>SETOR ZERO</h1><p>Ache as chaves. Fuja vivo.</p>${button('play', d.waiting ? 'Preparando…' : d.hasSave ? 'Continuar' : 'Jogar', true)}
       ${d.hasSave ? button('restart', 'Começar do zero') : '<p>Esquerda: andar · Direita: olhar · TIRO: segure e arraste para mirar</p>'}</div>`,
     tap: () => `<div><h2>Pausado</h2>${button('resume', 'Toque para continuar', true)}</div>`,
     pause: (d) => `<div><h2>Pausado</h2>${button('resume', 'Continuar', true)}${sensRow(d.sens)}${button('restart', 'Começar do zero')}</div>`,

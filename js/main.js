@@ -2,28 +2,28 @@ import { createAudio } from './audio.js';
 import { createHud } from './hud.js';
 import { bindInput, createInput } from './input.js';
 import { computeLayout } from './layout.js';
-import { createPlatform } from './platform.js';
 import { createQuality } from './render/quality.js';
 import { createRenderer } from './render/scene.js';
 import { createGame } from './sim/game.js';
+import { early, firstLoad, platform } from './start.js';
 import { emptySave, readSnapshot, toSnapshot } from './sim/snapshot.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('view');
-const platform = createPlatform(window.Playloop);
 const audio = createAudio(window.AudioContext ?? window.webkitAudioContext);
 const input = createInput();
 const hud = createHud($('hud'), $('screen'));
 const quality = createQuality();
 
 let renderer = null;
+let waiting = false; // a pessoa tocou em Jogar antes de o cenário ficar pronto
 let layout = null;
 let turned = false; // a pessoa girou o celular, mas a tela continuou em pé
 let game = createGame({}); // cenário do menu até a partida começar
 let mode = 'loading'; // loading, menu, badsave, play, dead, won, unsupported
 let held = null; // o que segura a partida: tap, pause, map, confirm
 let askedFrom = null; // tela que abriu a confirmação de apagar
-let appPaused = false;
+let { paused: appPaused } = early;
 let imageLost = false; // o sistema descartou o contexto WebGL
 let badReason = null;
 let lastSave = null; // último save conhecido, no formato gravado
@@ -39,7 +39,7 @@ function currentScreen() {
   if (layout.portrait) return ['rotate'];
   if (held === 'confirm') return ['confirm'];
   if (mode === 'badsave') return ['badsave', { reason: badReason }];
-  if (mode === 'menu') return ['menu', { hasSave: hasSave() }];
+  if (mode === 'menu') return ['menu', { hasSave: hasSave(), waiting }];
   if (mode === 'play') return held ? [held, { sens, game, layout }] : [null];
   if (endTimer > 0) return [null];
   if (mode === 'dead') return ['dead', { hasSave: hasSave() }];
@@ -61,6 +61,8 @@ function store(save) {
 }
 
 function begin() {
+  if (!renderer) { waiting = true; refresh(); return; }
+  waiting = false;
   const read = readSnapshot(lastSave);
   game = createGame({ snapshot: read.ok ? read.snapshot : null, seed: Date.now() >>> 0 });
   renderer.setGame(game);
@@ -107,6 +109,7 @@ function advance(dt) {
   if (acted) platform.score(game.state.score);
 }
 
+const marks = {}; // instantes da abertura, para os testes
 let previous = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
@@ -170,13 +173,14 @@ hud.on('confirm', () => {
   platform.complete();
   begin();
 });
-hud.on('reload', load);
+hud.on('reload', () => load());
 [0, 1, 2].forEach((level) => hud.on(`sens${level}`, () => {
   setSensitivity(level);
   store({ ...(lastSave ?? emptySave(level)), sens: level });
   refresh();
 }));
 
+audio.setMuted(early.muted);
 platform.onMuteChange((value) => audio.setMuted(value));
 platform.onPause(() => { appPaused = true; refresh(); });
 platform.onResume(() => { appPaused = false; refresh(); });
@@ -191,31 +195,38 @@ addEventListener('resize', resize);
 addEventListener('orientationchange', resize);
 document.addEventListener('visibilitychange', () => input.releaseAll());
 
-async function load() {
+async function load(answer = platform.load()) {
   mode = 'loading';
   refresh();
-  const read = readSnapshot(lastSave = await platform.load());
+  const read = readSnapshot(lastSave = await answer);
   if (read.ok) { setSensitivity(read.sens); mode = 'menu'; } else { badReason = read.reason; mode = 'badsave'; }
   refresh();
 }
 
 resize();
 bindInput(canvas, input, (x, y) => (turned ? [y, innerWidth - x] : [x, y]));
-const loading = load();
-let supported = true;
-try {
-  renderer = createRenderer(canvas, game.world.map);
-  renderer.resize(layout.w, layout.h);
-  renderer.setGame(game);
-} catch (error) {
-  console.warn('WebGL indisponível', error);
-  supported = false;
+
+// Montar o cenário é a parte pesada; o menu já responde ao toque antes disso.
+function buildScene() {
+  try {
+    renderer = createRenderer(canvas, game.world.map);
+    renderer.resize(layout.w, layout.h);
+    renderer.setGame(game);
+    if (waiting) begin();
+  } catch (error) {
+    console.warn('WebGL indisponível', error);
+    renderer = null;
+    mode = 'unsupported';
+    refresh();
+  }
 }
-await loading;
-if (!supported) { mode = 'unsupported'; refresh(); }
+
+await load(firstLoad);
 platform.ready();
+marks.ready = performance.now();
+setTimeout(() => { buildScene(); marks.scene = performance.now(); }, 30);
 requestAnimationFrame(frame);
 
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__game = { get game() { return game; }, get layout() { return layout; }, get sens() { return sens; }, audio, input };
+  window.__game = { get game() { return game; }, get layout() { return layout; }, get sens() { return sens; }, audio, input, marks };
 }
