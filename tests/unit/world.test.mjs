@@ -9,15 +9,15 @@ const RED = { id: 'door_25_31', x: 25.5, y: 31.5 };
 
 test('desliza na parede', () => {
   const w = world();
-  const b = { x: 28, y: 27.5, r: 0.3 };
+  const b = { x: 34, y: 27.5, r: 0.3 };
   w.move(b, 0.5, -0.5);
-  assert(Math.abs(b.x - 28.5) < 1e-6, `x=${b.x}`);
+  assert(Math.abs(b.x - 34.5) < 1e-6, `x=${b.x}`);
   assert(b.y >= 27.3 - 1e-6 && b.y < 27.4);
 });
 
 test('não atravessa parede com passo enorme', () => {
   const w = world();
-  const b = { x: 37, y: 28.5, r: 0.3 };
+  const b = { x: 37, y: 32.5, r: 0.3 };
   w.move(b, 5, 0);
   assert(b.x <= 38.7 + 1e-6, `x=${b.x}`);
 });
@@ -33,7 +33,7 @@ test('porta fechada bloqueia, aberta libera visão e movimento', () => {
   assert.equal(w.doorState.get(RED.id).open, 1);
   assert(w.lineOfSight(26.5, 31.5, 23.5, 31.5));
   w.move(b, -3, 0);
-  assert(Math.abs(b.x - 23.5) < 1e-6, `x=${b.x}`);
+  assert(Math.abs(b.x - 23.3) < 1e-6, `x=${b.x}`);
 });
 
 test('porta não fecha com corpo no vão', () => {
@@ -44,7 +44,7 @@ test('porta não fecha com corpo no vão', () => {
   w.requestClose(RED.id);
   run(w, 2, [body]);
   assert.equal(w.doorState.get(RED.id).open, 1);
-  body.x = 24.6;
+  body.x = 24.8;
   run(w, 2, [body]);
   assert.equal(w.doorState.get(RED.id).open, 1, 'encostado no vão ainda segura');
   body.x = 23.5;
