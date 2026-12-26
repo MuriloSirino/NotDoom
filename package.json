@@ -1,0 +1,10 @@
+{
+  "name": "setor-zero",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test 'tests/unit/*.test.mjs'",
+    "e2e": "node tests/e2e/render.mjs && node tests/e2e/game.mjs",
+    "serve": "node tests/support/serve.mjs"
+  }
+}
