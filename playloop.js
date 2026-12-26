@@ -1,5 +1,5 @@
-// Playloop falso: usado nos testes e ao rodar o jogo no computador.
-// Guarda o save na memória da página; window.__playloop permite controlar os testes.
+// Playloop de mentira, só para testar fora do app: o Playloop usa sempre o arquivo verdadeiro.
+// O save fica na memória e some ao fechar a página. window.__playloop serve aos testes.
 (function (root) {
   root.createFakePlayloop = function ({ saved = null, loadFailures = 0, saveFailures = 0 } = {}) {
     const listeners = { pause: [], resume: [], mute: [] };

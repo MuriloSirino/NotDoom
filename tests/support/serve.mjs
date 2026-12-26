@@ -6,11 +6,11 @@ import { fileURLToPath } from 'node:url';
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png' };
 
-// Serve o jogo como o Playloop faria, com um playloop.js falso.
+// Serve a raiz do repositório, com o playloop.js de mentira.
 export function serve({ port = 0, root = ROOT } = {}) {
   const server = http.createServer(async (req, res) => {
-    const name = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-    const relative = name === '/playloop.js' ? 'tests/support/fake-playloop.js' : name === '/' ? 'index.html' : name.slice(1);
+    const name = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+    const relative = name === '/' ? 'index.html' : name.slice(1);
     const file = path.resolve(root, relative);
     try {
       if (!file.startsWith(path.resolve(root))) throw new Error('fora da raiz');

@@ -19,8 +19,8 @@ Um jogo de tiro em primeira pessoa no estilo dos DOOM antigos, com gráficos um 
 
 - `index.html` e `playloop.json` na raiz; repositório público; nada é compilado lá.
 - Limites: 5 MB no total, 4 MB por arquivo, 100 arquivos. **Nossa meta: menos de 4 MB no repositório inteiro.**
-- `playloop.js` é carregado antes do jogo e fornecido pelo app; não vai no repositório.
-- Sem `localStorage`, `sessionStorage`, IndexedDB, cookies ou recursos externos.
+- `playloop.js` é carregado antes do jogo e fornecido pelo app; o da raiz é de mentira, só para testes.
+- Sem armazenamento do navegador, cookies ou recursos externos: o progresso usa só `Playloop.save()` e `Playloop.load()`.
 - `Playloop.ready()` em até 8 segundos.
 - Funciona só com toque. O app pode girar a tela a qualquer momento.
 - Cantos de cima livres, em pé e deitado: 64 × 104 px à esquerda, 64 × 64 px à direita.

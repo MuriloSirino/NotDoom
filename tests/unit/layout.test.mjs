@@ -4,7 +4,7 @@ import { computeLayout } from '../../js/layout.js';
 
 const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-for (const [w, h] of [[568, 320], [667, 375], [844, 390], [932, 430], [1024, 768]]) {
+for (const [w, h] of [[568, 320], [667, 375], [740, 360], [844, 390], [932, 430], [1024, 768]]) {
   for (const side of [0, 47]) {
     test(`controles cabem em ${w}x${h} com recorte ${side}`, () => {
       const l = computeLayout(w, h, { top: 0, right: side, bottom: side ? 21 : 0, left: side });

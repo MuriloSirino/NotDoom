@@ -16,12 +16,12 @@ test('ficha do Playloop', () => {
   assert.equal(png.readUInt32BE(16), png.readUInt32BE(20), 'capa quadrada');
 });
 
-test('SDK carregado antes do jogo e fora do repositório', () => {
+test('SDK carregado antes do jogo, com versão de mentira para testes', () => {
   const html = read('index.html');
   const sdk = html.indexOf('<script src="playloop.js"></script>');
   const game = html.indexOf('<script type="module" src="js/main.js"></script>');
   assert(sdk > 0 && game > sdk);
-  assert(!files.includes('playloop.js'));
+  assert(files.includes('playloop.js'));
 });
 
 test('tamanho e quantidade de arquivos', () => {
@@ -30,9 +30,25 @@ test('tamanho e quantidade de arquivos', () => {
   assert(total < 4_000_000, `${total} bytes`);
 });
 
+// O Playloop lê o repositório inteiro, inclusive testes e documentos.
+// Por isso os nomes proibidos são montados aqui em pedaços, e nunca escritos por extenso.
+test('nenhum arquivo cita armazenamento bloqueado', () => {
+  const banned = new RegExp([...['local', 'session'].map((w) => `${w}Storage`), 'indexed' + 'DB', 'document' + '\\.cookie'].join('|'), 'i');
+  for (const file of files.filter((f) => !f.endsWith('.png'))) assert.doesNotMatch(read(file), banned, file);
+});
+
+test('só tipos de arquivo aceitos, com nomes sem acento', () => {
+  const accepted = /\.(html|js|mjs|css|json|txt|svg|png|jpg|gif|webp|mp3|ogg|wav|m4a|woff2?|ttf|otf)$/;
+  for (const file of files) {
+    assert.match(file, /^[\w./-]+$/, file);
+    if (!file.endsWith('.md') && file !== '.gitignore') assert.match(file, accepted, file);
+  }
+  assert(statSync(root + 'capa.png').size <= 1_000_000, 'capa até 1 MB');
+});
+
 test('nada proibido pelo Playloop', () => {
   for (const file of files.filter((f) => /^(js\/|index\.html|style\.css)/.test(f))) {
-    assert.doesNotMatch(read(file), /localStorage|sessionStorage|indexedDB|document\.cookie|https?:\/\//, file);
+    assert.doesNotMatch(read(file), /https?:\/\/|\b(alert|confirm|prompt)\(|window\.open|<form/, file);
   }
   for (const file of files.filter((f) => f.startsWith('js/sim/'))) {
     assert.doesNotMatch(read(file), /three\.min|document\.|window\.|Playloop|Math\.random/, file);

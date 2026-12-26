@@ -12,9 +12,9 @@
 
 ## Global Constraints
 
-- `index.html` e `playloop.json` na raiz; `<script src="playloop.js"></script>` antes de `<script type="module" src="js/main.js"></script>`. `playloop.js` NÃO vai no repositório.
+- `index.html` e `playloop.json` na raiz; `<script src="playloop.js"></script>` antes de `<script type="module" src="js/main.js"></script>`. O `playloop.js` da raiz é de mentira, só para testes; o app usa o verdadeiro.
 - Repositório (fora `.git`) abaixo de 4 MB (4.000.000 bytes) e de 100 arquivos.
-- Proibido: `localStorage`, `sessionStorage`, `indexedDB`, `document.cookie`, qualquer URL externa em tempo de execução.
+- Proibido: qualquer armazenamento do navegador, cookies, qualquer URL externa em tempo de execução.
 - `Playloop.ready()` em até 8 s e somente depois de `load()` ter sucesso.
 - Cantos de cima livres em qualquer orientação: 64 × 104 px à esquerda, 64 × 64 px à direita. Botões ≥ 56 px.
 - Textos da tela em português; frases da história com até 60 caracteres.
@@ -36,7 +36,7 @@
 | Arquivo | Responsabilidade |
 |---|---|
 | `index.html`, `style.css`, `playloop.json`, `capa.png` | página e ficha |
-| `vendor/three.min.js`, `vendor/THREE-LICENSE` | biblioteca |
+| `vendor/three.min.js`, `vendor/THREE-LICENSE.txt` | biblioteca |
 | `js/sim/mapdata.js`, `js/sim/map.js` | mapa e consultas |
 | `js/sim/world.js` | colisão, portas, visão, caminhos |
 | `js/sim/defs.js` | números de armas, inimigos, itens e frases |
@@ -149,7 +149,7 @@ O último teste abre um atalho por vez, conforme a onda daquela área é vencida
 
 ### Task 5: Ligação com o Playloop
 
-**Files:** Create `js/platform.js`, `tests/support/fake-playloop.js`; Test `tests/unit/platform.test.mjs`
+**Files:** Create `js/platform.js`, `playloop.js`; Test `tests/unit/platform.test.mjs`
 
 **Interfaces — Produces:** `createPlatform(sdk, {setTimeout, clearTimeout}={}): Platform` com `load(): Promise<object|null>`, `ready()`, `start()`, `score(n)` (só se mudou), `complete()`, `save(data)` (não espera), `onPause(fn)`, `onResume(fn)`, `onMuteChange(fn)`. O falso registra chamadas em `calls` e aceita falhas programadas.
 
@@ -175,7 +175,7 @@ O último teste abre um atalho por vez, conforme a onda daquela área é vencida
 
 ### Task 7: Imagem
 
-**Files:** Create `vendor/three.min.js`, `vendor/THREE-LICENSE`, `js/render/textures.js`, `js/render/sprites.js`, `js/render/scene.js`, `js/render/quality.js`, `tests/support/serve.mjs`, `tests/e2e/render.mjs`; Test `tests/unit/quality.test.mjs`
+**Files:** Create `vendor/three.min.js`, `vendor/THREE-LICENSE.txt`, `js/render/textures.js`, `js/render/sprites.js`, `js/render/scene.js`, `js/render/quality.js`, `tests/support/serve.mjs`, `tests/e2e/render.mjs`; Test `tests/unit/quality.test.mjs`
 
 **Interfaces — Consumes:** `Game`. **Produces:** `createRenderer(canvas, map): {resize(w,h), render(game, events, dt), setQuality(level)}`; `createQuality(): {sample(dt): 0|1|2}`; `drawSprite(type, frame): HTMLCanvasElement`. `serve.mjs` exporta `serve({port, root}): Promise<{url, close}>` e serve o Playloop falso em `/playloop.js`.
 
@@ -223,7 +223,7 @@ O último teste abre um atalho por vez, conforme a onda daquela área é vencida
 
 **Files:** Create `playloop.json`, `capa.png`; Modify `README.md`; Test `tests/unit/package.test.mjs`
 
-- [ ] **Step 1: Teste que falha:** `playloop.json` é exatamente `{"name":"Setor Zero","tagline":"Ache as chaves. Fuja vivo.","color":"#E0431B","image":"capa.png"}`; a capa é PNG quadrado; ordem dos dois scripts em `index.html`; sem `playloop.js` no repositório; arquivos versionados < 100 e < 4.000.000 bytes; `js/`, `index.html` e `style.css` sem os termos proibidos nem `http(s)://`.
+- [ ] **Step 1: Teste que falha:** `playloop.json` é exatamente `{"name":"Setor Zero","tagline":"Ache as chaves. Fuja vivo.","color":"#E0431B","image":"capa.png"}`; a capa é PNG quadrado; ordem dos dois scripts em `index.html`; com o `playloop.js` de mentira na raiz; arquivos versionados < 100 e < 4.000.000 bytes; `js/`, `index.html` e `style.css` sem os termos proibidos nem `http(s)://`.
 - [ ] **Step 2:** `npm test` → FAIL.
 - [ ] **Step 3:** Criar a ficha; fazer a capa de 512×512 a partir do próprio jogo; README com como testar no computador e como importar em `/admin`.
 - [ ] **Step 4:** `npm test && node tests/e2e/render.mjs && node tests/e2e/game.mjs` → tudo PASS.

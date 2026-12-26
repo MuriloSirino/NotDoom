@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import '../support/fake-playloop.js';
+import '../../playloop.js';
 import { createPlatform } from '../../js/platform.js';
 
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };

@@ -10,7 +10,7 @@ const LAND = { width: 844, height: 390 };
 const PORT = { width: 390, height: 844 };
 const outside = [];
 
-async function open({ size = LAND, options = {} } = {}) {
+async function openGame({ size = LAND, options = {}, noFrames = false } = {}) {
   const context = await browser.newContext({ viewport: size, hasTouch: true, isMobile: true });
   const page = await context.newPage();
   page.errors = [];
@@ -18,6 +18,7 @@ async function open({ size = LAND, options = {} } = {}) {
   page.on('console', (m) => { if (m.type() === 'error') page.errors.push(m.text()); });
   page.on('request', (r) => { if (!r.url().startsWith(server.url) && !/^(data|blob):/.test(r.url())) outside.push(r.url()); });
   await page.addInitScript((o) => { window.__fakeOptions = o; }, options);
+  if (noFrames) await page.addInitScript(() => { window.requestAnimationFrame = () => 0; });
   const began = Date.now();
   await page.goto(`${server.url}?debug`);
   await page.waitForFunction(() => window.__playloop.count('ready') === 1 || document.querySelector('[data-screen]'), null, { timeout: 20000 });
@@ -43,7 +44,7 @@ const play = async (page) => { await waitScreen(page, 'menu'); await tap(page, '
 
 const tests = {
   async 'em pé pede para virar, deitado mostra o menu'() {
-    const page = await open({ size: PORT });
+    const page = await openGame({ size: PORT });
     await waitScreen(page, 'rotate');
     assert.match(await page.textContent('#screen'), /Vire o celular para jogar/);
     if (shots) await page.screenshot({ path: `${shots}/ui-rotate.png` });
@@ -56,8 +57,21 @@ const tests = {
     await page.finish();
   },
 
+  async 'cabe em todos os tamanhos pedidos e fica pronto sem depender de animação'() {
+    for (const [width, height, name] of [[320, 440, 'rotate'], [430, 930, 'rotate'], [740, 360, 'menu']]) {
+      const page = await openGame({ size: { width, height }, noFrames: true });
+      await waitScreen(page, name);
+      await page.waitForFunction(() => window.__playloop.count('ready') === 1);
+      const cut = await page.evaluate(() => [...document.querySelectorAll('#screen h1, #screen h2, #screen p, #screen button, #screen .phone')]
+        .filter((n) => { const r = n.getBoundingClientRect(); return r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight; })
+        .map((n) => n.textContent));
+      assert.deepEqual(cut, [], `${width}x${height}`);
+      await page.finish();
+    }
+  },
+
   async 'três dedos andam, olham e atiram; start só na primeira ação'() {
-    const page = await open();
+    const page = await openGame();
     await play(page);
     await page.waitForTimeout(300);
     assert.equal(await count(page, 'start'), 0);
@@ -87,7 +101,7 @@ const tests = {
   },
 
   async 'girar pausa e só volta com um toque; pausa do app se soma'() {
-    const page = await open();
+    const page = await openGame();
     await play(page);
     await page.setViewportSize(PORT);
     await waitScreen(page, 'rotate');
@@ -112,7 +126,7 @@ const tests = {
   },
 
   async 'quadro muito longo não faz a simulação saltar'() {
-    const page = await open();
+    const page = await openGame();
     await play(page);
     const jump = await page.evaluate(async () => {
       const { state } = window.__game.game;
@@ -127,7 +141,7 @@ const tests = {
   },
 
   async 'menu de pausa, mapa, sensibilidade e mudo'() {
-    const page = await open({ size: { width: 568, height: 320 } });
+    const page = await openGame({ size: { width: 568, height: 320 } });
     await play(page);
     await page.touchscreen.tap(...middle((await layoutOf(page)).map));
     await waitScreen(page, 'map');
@@ -154,7 +168,7 @@ const tests = {
   },
 
   async 'morrer encerra a partida e continuar volta ao ponto salvo'() {
-    const page = await open();
+    const page = await openGame();
     await play(page);
     await page.evaluate(() => Object.assign(window.__game.game.state.player, { x: 46.5, y: 41.5 }));
     await page.waitForFunction(() => window.__playloop.saved?.run);
@@ -174,7 +188,7 @@ const tests = {
     const saved = await page.evaluate(() => window.__playloop.saved);
     await page.finish();
 
-    const again = await open({ options: { saved, loadFailures: 1 } });
+    const again = await openGame({ options: { saved, loadFailures: 1 } });
     await waitScreen(again, 'menu');
     assert.match(await again.textContent('#screen'), /Continuar/);
     await tap(again, 'play');
@@ -185,7 +199,7 @@ const tests = {
   },
 
   async 'save de versão mais nova nunca é apagado sem confirmar'() {
-    const page = await open({ options: { saved: { v: 2, outro: true } } });
+    const page = await openGame({ options: { saved: { v: 2, outro: true } } });
     await waitScreen(page, 'badsave');
     if (shots) await page.screenshot({ path: `${shots}/ui-badsave.png` });
     await tap(page, 'wipe');
@@ -201,7 +215,7 @@ const tests = {
   },
 
   async 'tentar de novo com resposta atrasada não derruba nada'() {
-    const page = await open({ options: { saved: { v: 2 } } });
+    const page = await openGame({ options: { saved: { v: 2 } } });
     await waitScreen(page, 'badsave');
     await page.evaluate(() => {
       const { sdk } = window.__playloop;
@@ -215,7 +229,7 @@ const tests = {
   },
 
   async 'pausa e mapa abrem com o outro polegar na alavanca'() {
-    const page = await open();
+    const page = await openGame();
     await play(page);
     const { pause, map } = await layoutOf(page);
     for (const [name, rect] of [['pause', pause], ['map', map]]) {
@@ -232,7 +246,7 @@ const tests = {
   },
 
   async 'perder a imagem segura a partida até ela voltar'() {
-    const page = await open();
+    const page = await openGame();
     await play(page);
     await page.evaluate(() => {
       window.__ext = document.getElementById('view').getContext('webgl2').getExtension('WEBGL_lose_context');
@@ -253,7 +267,7 @@ const tests = {
   },
 
   async 'morrer sem agir ainda manda start antes de score'() {
-    const page = await open();
+    const page = await openGame();
     await play(page);
     await page.evaluate(() => { window.__game.game.state.score = 40; window.__game.game.state.player.hp = 0; });
     await waitScreen(page, 'dead');
@@ -263,7 +277,7 @@ const tests = {
   },
 
   async 'telas respeitam os cantos do app com recorte lateral'() {
-    const page = await open({ size: { width: 568, height: 320 }, options: { saved: { v: 2 } } });
+    const page = await openGame({ size: { width: 568, height: 320 }, options: { saved: { v: 2 } } });
     await waitScreen(page, 'badsave');
     const bad = await page.evaluate(() => {
       document.querySelector('#screen').style.setProperty('--left', '47px');
@@ -279,7 +293,7 @@ const tests = {
   },
 
   async 'vencer mostra o resultado e jogar de novo zera mantendo a sensibilidade'() {
-    const page = await open({ options: { saved: { v: 1, sens: 2, run: null } } });
+    const page = await openGame({ options: { saved: { v: 1, sens: 2, run: null } } });
     await waitScreen(page, 'menu');
     await tap(page, 'play');
     await waitScreen(page, null);

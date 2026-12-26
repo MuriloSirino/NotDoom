@@ -20,7 +20,7 @@ O jogo já está pronto, sem etapa de compilação. Em `/admin`, importe este re
 
 ## Testar no computador
 
-Precisa do Node 22. O servidor usa um Playloop falso, que guarda o save só enquanto a página está aberta.
+Precisa do Node 22. O `playloop.js` da raiz é de mentira, só para testes, e guarda o save só enquanto a página está aberta.
 
 ```bash
 npm run serve

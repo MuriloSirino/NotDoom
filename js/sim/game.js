@@ -42,7 +42,7 @@ export function createGame({ snapshot = null, seed = 1 } = {}) {
   const inside = (a, x, y, margin = 0) => x > a.x + margin && y > a.y + margin && x < a.x + a.w - margin && y < a.y + a.h - margin;
   const arenaById = (id) => map.arenas.find((a) => a.id === id);
 
-  function open(id) {
+  function openDoor(id) {
     world.requestOpen(id);
     if (state.opened.includes(id)) return;
     state.opened.push(id);
@@ -118,7 +118,7 @@ export function createGame({ snapshot = null, seed = 1 } = {}) {
       emit('won');
       return;
     }
-    open(arena.shortcutId);
+    openDoor(arena.shortcutId);
     emit('waveClear', { key: wave.key });
     checkpointDue = true;
   }
@@ -137,7 +137,7 @@ export function createGame({ snapshot = null, seed = 1 } = {}) {
         emit('denied', { text: colored ? `Precisa da chave ${COLOR_NAMES[d.kind]}` : 'Só abre pelo outro lado' });
         continue;
       }
-      open(d.id);
+      openDoor(d.id);
       if (colored) checkpointDue = true;
     }
     world.stepDoors(dt, [player, ...state.enemies.filter((e) => e.mode !== 'dead')]);
