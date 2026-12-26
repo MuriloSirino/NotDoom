@@ -479,7 +479,7 @@ export function createRenderer(canvas, map) {
       shownWeapon = game.state.player.weapon;
       Object.assign(last, game.state.player);
     },
-    render(game, events, dt) {
+    render(game, events, dt, showWeapon = true) {
       const { state, world } = game;
       const { player } = state;
       time += dt;
@@ -509,7 +509,7 @@ export function createRenderer(canvas, map) {
       placeWeapon(player, dt);
       gl.clear();
       gl.render(scene, camera);
-      if (state.phase === 'play') { gl.clearDepth(); gl.render(overlay, overlayCamera); }
+      if (showWeapon && state.phase === 'play') { gl.clearDepth(); gl.render(overlay, overlayCamera); }
     },
   };
 }

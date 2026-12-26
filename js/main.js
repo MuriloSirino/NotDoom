@@ -1,0 +1,199 @@
+import { createAudio } from './audio.js';
+import { createHud } from './hud.js';
+import { bindInput, createInput } from './input.js';
+import { computeLayout } from './layout.js';
+import { createPlatform } from './platform.js';
+import { createQuality } from './render/quality.js';
+import { createRenderer } from './render/scene.js';
+import { createGame } from './sim/game.js';
+import { emptySave, readSnapshot, toSnapshot } from './sim/snapshot.js';
+
+const $ = (id) => document.getElementById(id);
+const canvas = $('view');
+const platform = createPlatform(window.Playloop);
+const audio = createAudio(window.AudioContext ?? window.webkitAudioContext);
+const input = createInput();
+const hud = createHud($('hud'), $('screen'));
+const quality = createQuality();
+
+let renderer = null;
+let layout = null;
+let game = createGame({}); // cenário do menu até a partida começar
+let mode = 'loading'; // loading, menu, badsave, play, dead, won, unsupported
+let held = null; // o que segura a partida: tap, pause, map, confirm
+let askedFrom = null; // tela que abriu a confirmação de apagar
+let appPaused = false;
+let badReason = null;
+let lastSave = null; // último save conhecido, no formato gravado
+let sens = 1;
+let acted = false;
+let endTimer = 0;
+
+const hasSave = () => !!lastSave?.run;
+const running = () => mode === 'play' && !held && !appPaused && !layout.portrait;
+
+function currentScreen() {
+  if (mode === 'loading' || mode === 'unsupported') return [mode];
+  if (layout.portrait) return ['rotate'];
+  if (held === 'confirm') return ['confirm'];
+  if (mode === 'badsave') return ['badsave', { reason: badReason }];
+  if (mode === 'menu') return ['menu', { hasSave: hasSave() }];
+  if (mode === 'play') return held ? [held, { sens, game }] : [null];
+  if (endTimer > 0) return [null];
+  if (mode === 'dead') return ['dead', { hasSave: hasSave() }];
+  const { time, score, secrets } = game.state;
+  return ['won', { time, score, secrets: secrets.length, totalSecrets: game.world.map.secrets.length }];
+}
+
+function refresh() {
+  const [name, data] = currentScreen();
+  if (name !== 'loading') hud.show(name, data);
+  hud.setVisible(mode === 'play' && !layout.portrait && !held);
+  if (!running()) input.releaseAll();
+  audio.setPaused(appPaused || layout.portrait || (mode === 'play' && !!held));
+}
+
+function store(save) {
+  lastSave = save;
+  platform.save(save);
+}
+
+function begin() {
+  const read = readSnapshot(lastSave);
+  game = createGame({ snapshot: read.ok ? read.snapshot : null, seed: Date.now() >>> 0 });
+  renderer.setGame(game);
+  hud.reset();
+  input.releaseAll();
+  mode = 'play';
+  held = null;
+  acted = false;
+  refresh();
+}
+
+function setSensitivity(level) {
+  sens = level;
+  input.setSensitivity(level);
+}
+
+function onEvent(e) {
+  const { player } = game.state;
+  hud.handle(e, player);
+  const distance = e.x === undefined ? 0 : Math.hypot(e.x - player.x, e.y - player.y);
+  const pan = distance > 0.5 ? Math.sin(Math.atan2(e.y - player.y, e.x - player.x) - player.angle) * 0.7 : 0;
+  audio.play(e.type, { weapon: e.weapon, item: e.item, pan, distance });
+  if (e.type === 'checkpoint') store(toSnapshot(game, sens));
+  else if (e.type === 'dead' || e.type === 'won') {
+    platform.score(game.state.score);
+    platform.start(); // garante o par start/complete mesmo se a pessoa não agiu
+    platform.complete();
+    if (e.type === 'won') store(emptySave(sens));
+    mode = e.type;
+    endTimer = e.type === 'won' ? 2 : 1.1;
+    input.releaseAll();
+    hud.setVisible(true);
+  }
+}
+
+function advance(dt) {
+  const action = input.sample(dt);
+  if (!acted && (action.forward || action.strafe || action.turn || action.fire)) { acted = true; platform.start(); }
+  // Divide o quadro em passos curtos; giro e toques valem só no primeiro.
+  const steps = Math.max(1, Math.ceil(dt * 60 - 0.01));
+  for (let i = 0; i < steps; i++) {
+    game.step(dt / steps, i === 0 ? action : { ...action, turn: 0, nextWeapon: false });
+  }
+  if (acted) platform.score(game.state.score);
+}
+
+let previous = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  const elapsed = (now - previous) / 1000;
+  previous = now;
+  if (!renderer || layout.portrait || appPaused) return;
+  const dt = Math.max(0, Math.min(0.1, elapsed));
+  let events = [];
+  if (running()) {
+    renderer.setQuality(quality.sample(elapsed));
+    advance(dt);
+    events = game.drainEvents();
+    audio.setIntensity(game.state.wave ? 1 : 0);
+    events.forEach(onEvent);
+  } else if (mode === 'menu' || mode === 'badsave') {
+    game.state.player.angle += dt * 0.12;
+  }
+  if (endTimer > 0) { endTimer -= dt; if (endTimer <= 0) refresh(); }
+  if (mode === 'play' && !held || endTimer > 0) hud.update(game, input, dt);
+  renderer.render(game, events, held ? 0 : dt, mode === 'play');
+  audio.update();
+}
+
+function resize() {
+  const css = getComputedStyle($('safe'));
+  const px = (side) => parseFloat(css[`padding${side}`]) || 0;
+  layout = computeLayout(innerWidth, innerHeight, { top: px('Top'), right: px('Right'), bottom: px('Bottom'), left: px('Left') });
+  input.setLayout(layout);
+  hud.layout(layout);
+  renderer?.resize(innerWidth, innerHeight);
+  if (layout.portrait && mode === 'play' && !held) held = 'tap';
+  refresh();
+}
+
+const hold = (name) => { held = name; refresh(); };
+
+hud.on('play', begin);
+hud.on('continue', begin);
+hud.on('again', () => { store(emptySave(sens)); begin(); });
+hud.on('resume', () => hold(null));
+hud.on('pause', () => { if (running()) hold('pause'); });
+hud.on('map', () => { if (running()) hold('map'); });
+hud.on('restart', () => { askedFrom = held; hold('confirm'); });
+hud.on('wipe', () => { askedFrom = null; hold('confirm'); });
+hud.on('back', () => hold(askedFrom));
+hud.on('confirm', () => {
+  store(emptySave(sens));
+  if (mode === 'badsave') { mode = 'menu'; hold(null); return; }
+  platform.complete();
+  begin();
+});
+hud.on('reload', load);
+[0, 1, 2].forEach((level) => hud.on(`sens${level}`, () => {
+  setSensitivity(level);
+  store({ ...(lastSave ?? emptySave(level)), sens: level });
+  refresh();
+}));
+
+platform.onMuteChange((value) => audio.setMuted(value));
+platform.onPause(() => { appPaused = true; refresh(); });
+platform.onResume(() => { appPaused = false; refresh(); });
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'click']) addEventListener(type, () => audio.unlock(), { capture: true, passive: true });
+addEventListener('resize', resize);
+addEventListener('orientationchange', resize);
+document.addEventListener('visibilitychange', () => input.releaseAll());
+
+async function load() {
+  const read = readSnapshot(lastSave = await platform.load());
+  if (read.ok) { setSensitivity(read.sens); mode = 'menu'; } else { badReason = read.reason; mode = 'badsave'; }
+  refresh();
+}
+
+resize();
+bindInput(canvas, input);
+const loading = load();
+let supported = true;
+try {
+  renderer = createRenderer(canvas, game.world.map);
+  renderer.resize(innerWidth, innerHeight);
+  renderer.setGame(game);
+} catch (error) {
+  console.warn('WebGL indisponível', error);
+  supported = false;
+}
+await loading;
+if (!supported) { mode = 'unsupported'; refresh(); }
+platform.ready();
+requestAnimationFrame(frame);
+
+if (new URLSearchParams(location.search).has('debug')) {
+  window.__game = { get game() { return game; }, get layout() { return layout; }, get sens() { return sens; }, audio };
+}

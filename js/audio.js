@@ -51,8 +51,11 @@ export function createAudio(AudioContextClass) {
   let nextTime = 0;
   let ends = [];
 
+  // O navegador pode recusar até o próximo toque, que tenta de novo.
+  const resume = () => { ctx.resume()?.catch(() => {}); };
+
   function unlock() {
-    if (ctx) { if (!paused && ctx.state !== 'running') ctx.resume(); return; }
+    if (ctx) { if (!paused && ctx.state !== 'running') resume(); return; }
     if (!AudioContextClass) return;
     try { ctx = new AudioContextClass(); } catch { return; }
     master = ctx.createGain();
@@ -69,7 +72,7 @@ export function createAudio(AudioContextClass) {
     const data = noiseBuffer.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     nextTime = ctx.currentTime + 0.1;
-    if (!paused) ctx.resume();
+    if (!paused) resume();
   }
 
   function layer(l, start, output, volume = 1) {
@@ -134,12 +137,13 @@ export function createAudio(AudioContextClass) {
   return {
     unlock, play,
     get voices() { return ends.length; },
+    get muted() { return muted; },
     setIntensity(level) { intensity = level; },
     setMuted(value) { muted = value; if (ctx) master.gain.value = muted ? 0 : VOLUME; },
     setPaused(value) {
       paused = value;
       if (!ctx) return;
-      if (paused) ctx.suspend(); else ctx.resume();
+      if (paused) ctx.suspend()?.catch(() => {}); else resume();
     },
     // Agenda a música com folga curta; chamado a cada quadro.
     update() {
