@@ -97,3 +97,24 @@ test('score só é enviado quando muda, e de novo a cada partida', (t) => {
   platform.score(20);
   assert.deepEqual(fake.calls.at(-1), ['score', 20]);
 });
+
+test('load que sempre demora 3 s ainda funciona', async (t) => {
+  const { fake, platform } = setup(t);
+  fake.sdk.load = () => new Promise((r) => { setTimeout(() => r({ n: 3 }), 3000); });
+  let result;
+  platform.load().then((v) => { result = v; });
+  await flush();
+  for (let i = 0; i < 13; i++) await advance(t, 250);
+  assert.deepEqual(result, { n: 3 });
+});
+
+test('gravação antiga que termina atrasada não fica por cima da nova', async (t) => {
+  const { fake, platform } = setup(t);
+  const real = fake.sdk.save;
+  fake.sdk.save = (data) => { fake.sdk.save = real; return new Promise((r) => { setTimeout(() => { fake.saved = data; r(); }, 9500); }); };
+  platform.save({ n: 'velho' });
+  platform.save({ n: 'novo' });
+  await flush();
+  for (let i = 0; i < 44; i++) await advance(t, 250);
+  assert.deepEqual(fake.saved, { n: 'novo' });
+});

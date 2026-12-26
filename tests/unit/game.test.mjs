@@ -225,3 +225,23 @@ test('chefe só acorda e só leva dano quando a luta começa', () => {
   assert.equal(boss.mode, 'sleep');
   assert.equal(boss.hp, ENEMIES.guardian.hp);
 });
+
+test('onda começa mesmo com 24 inimigos acordados do lado de fora', () => {
+  const g = createGame({});
+  startWave(g, 'red', 46.5, 7.5);
+  g.state.enemies.push(...Array.from({ length: 24 }, (_, i) => ({ ...make('crawler', 56.5 + (i % 5), 10.5 + (i % 3), 'chase'), id: `f${i}` })));
+  for (const e of g.state.enemies.filter((x) => x.wave)) g.hurt(e, 1e6);
+  run(g, 0.6, idle, immortal);
+  assert(g.state.enemies.some((e) => e.wave && e.mode !== 'dead'), 'o próximo grupo entrou');
+  killWave(g);
+  assert.equal(g.state.wave, null);
+});
+
+test('quem seguia o jogador e ficou de fora volta a dormir quando a onda começa', () => {
+  const g = createGame({});
+  const [follower] = only(g, make('crawler', 58.5, 7.5, 'chase'));
+  place(g, 46.5, 7.5);
+  run(g, 0.05, idle, immortal);
+  assert(g.state.wave);
+  assert.equal(follower.mode, 'sleep');
+});

@@ -23,6 +23,7 @@ let mode = 'loading'; // loading, menu, badsave, play, dead, won, unsupported
 let held = null; // o que segura a partida: tap, pause, map, confirm
 let askedFrom = null; // tela que abriu a confirmação de apagar
 let appPaused = false;
+let imageLost = false; // o sistema descartou o contexto WebGL
 let badReason = null;
 let lastSave = null; // último save conhecido, no formato gravado
 let sens = 1;
@@ -30,7 +31,7 @@ let acted = false;
 let endTimer = 0;
 
 const hasSave = () => !!lastSave?.run;
-const running = () => mode === 'play' && !held && !appPaused && !layout.portrait;
+const running = () => mode === 'play' && !held && !appPaused && !imageLost && !layout.portrait;
 
 function currentScreen() {
   if (mode === 'loading' || mode === 'unsupported') return [mode];
@@ -47,7 +48,7 @@ function currentScreen() {
 
 function refresh() {
   const [name, data] = currentScreen();
-  if (name !== 'loading') hud.show(name, data);
+  hud.show(name, data);
   hud.setVisible(mode === 'play' && !layout.portrait && !held);
   if (!running()) input.releaseAll();
   audio.setPaused(appPaused || layout.portrait || (mode === 'play' && !!held));
@@ -83,8 +84,8 @@ function onEvent(e) {
   audio.play(e.type, { weapon: e.weapon, item: e.item, pan, distance });
   if (e.type === 'checkpoint') store(toSnapshot(game, sens));
   else if (e.type === 'dead' || e.type === 'won') {
-    platform.score(game.state.score);
     platform.start(); // garante o par start/complete mesmo se a pessoa não agiu
+    platform.score(game.state.score);
     platform.complete();
     if (e.type === 'won') store(emptySave(sens));
     mode = e.type;
@@ -144,7 +145,7 @@ const hold = (name) => { held = name; refresh(); };
 hud.on('play', begin);
 hud.on('continue', begin);
 hud.on('again', () => { store(emptySave(sens)); begin(); });
-hud.on('resume', () => hold(null));
+hud.on('resume', () => { if (!imageLost) hold(null); });
 hud.on('pause', () => { if (running()) hold('pause'); });
 hud.on('map', () => { if (running()) hold('map'); });
 hud.on('restart', () => { askedFrom = held; hold('confirm'); });
@@ -167,11 +168,19 @@ platform.onMuteChange((value) => audio.setMuted(value));
 platform.onPause(() => { appPaused = true; refresh(); });
 platform.onResume(() => { appPaused = false; refresh(); });
 for (const type of ['pointerdown', 'pointerup', 'touchend', 'click']) addEventListener(type, () => audio.unlock(), { capture: true, passive: true });
+canvas.addEventListener('webglcontextlost', () => {
+  imageLost = true;
+  if (mode === 'play' && !held) held = 'tap';
+  refresh();
+});
+canvas.addEventListener('webglcontextrestored', () => { imageLost = false; refresh(); });
 addEventListener('resize', resize);
 addEventListener('orientationchange', resize);
 document.addEventListener('visibilitychange', () => input.releaseAll());
 
 async function load() {
+  mode = 'loading';
+  refresh();
   const read = readSnapshot(lastSave = await platform.load());
   if (read.ok) { setSensitivity(read.sens); mode = 'menu'; } else { badReason = read.reason; mode = 'badsave'; }
   refresh();

@@ -1,5 +1,5 @@
 import { applyItem, cycleWeapon, fire, hurtEnemy, newPlayer, wrapAngle } from './combat.js';
-import { COLOR_NAMES, MAX_ACTIVE, PLAYER, POINTS, STORY, WAVE_ACTIVE } from './defs.js';
+import { COLOR_NAMES, PLAYER, POINTS, STORY, WAVE_ACTIVE } from './defs.js';
 import { isAwake, makeEnemy, stepEnemies, stepProjectiles } from './enemies.js';
 import { SIZE, buildMap, idx, mulberry32 } from './map.js';
 import { createWorld } from './world.js';
@@ -69,12 +69,11 @@ export function createGame({ snapshot = null, seed = 1 } = {}) {
     }
   }
 
-  const activeCount = () => state.enemies.filter(isAwake).length;
-
   function releaseQueue() {
     const { wave } = state;
     const inWave = () => state.enemies.filter((e) => e.wave && e.mode !== 'dead').length;
-    while (wave.queue.length && activeCount() < MAX_ACTIVE && inWave() < WAVE_ACTIVE) {
+    // Só a própria onda limita a fila: contar inimigos de fora trancaria a arena vazia.
+    while (wave.queue.length && inWave() < WAVE_ACTIVE) {
       const { type, x, y } = wave.queue.shift();
       const spot = freeSpot(arenaById(wave.arenaId), [{ x, y }]);
       state.enemies.push(makeEnemy(`wave_${wave.arenaId}_${wave.spawned++}`, type, spot.x, spot.y,
@@ -86,6 +85,8 @@ export function createGame({ snapshot = null, seed = 1 } = {}) {
   function startWave(arena, key) {
     state.wave = { arenaId: arena.id, key, boss: arena.boss, queue: [...(arena.wave?.spawns ?? [])], spawned: 0 };
     emit('wave', { key, arenaId: arena.id });
+    // Quem perseguia o jogador e ficou do lado de fora desiste, para não somar com a onda.
+    for (const e of state.enemies) if (isAwake(e) && !inside(arena, e.x, e.y)) Object.assign(e, { mode: 'sleep', timer: 0.5 });
     emit('message', { text: arena.boss ? STORY.boss : STORY[key] });
     if (arena.boss) {
       const boss = state.enemies.find((e) => e.type === 'guardian');

@@ -5,14 +5,6 @@ const RETRY = [250, 500, 1000, 2000];
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const retryDelay = (attempt) => RETRY[Math.min(attempt, RETRY.length - 1)];
 
-function withTimeout(call, ms) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('sem resposta')), ms);
-    const finish = (fn) => (value) => { clearTimeout(timer); fn(value); };
-    Promise.resolve().then(call).then(finish(resolve), finish(reject));
-  });
-}
-
 // Única parte do jogo que conversa com o Playloop.
 export function createPlatform(sdk) {
   let loaded = false;
@@ -20,7 +12,23 @@ export function createPlatform(sdk) {
   let playing = false;
   let lastScore = null;
   let pending = null;
+  let newest = null;
   let writing = false;
+
+  // Resolve com true se gravou, false se falhou ou demorou demais.
+  function write(data) {
+    return new Promise((resolve) => {
+      let late = false;
+      const timer = setTimeout(() => { late = true; resolve(false); }, SAVE_TIMEOUT);
+      const finish = (ok) => () => {
+        clearTimeout(timer);
+        resolve(ok);
+        // Terminou depois de desistirmos: pode ter ficado por cima de algo mais novo.
+        if (late) { pending ??= newest; drain(); }
+      };
+      Promise.resolve().then(() => sdk.save(data)).then(finish(true), finish(false));
+    });
+  }
 
   async function drain() {
     if (writing) return;
@@ -29,36 +37,46 @@ export function createPlatform(sdk) {
     while (pending) {
       const data = pending;
       pending = null;
-      try {
-        await withTimeout(() => sdk.save(data), SAVE_TIMEOUT);
-        attempt = 0;
-      } catch {
-        // Se algo mais novo já chegou, a versão que falhou é descartada.
-        await wait(retryDelay(attempt++));
-        pending ??= data;
-      }
+      if (await write(data)) { attempt = 0; continue; }
+      // Se algo mais novo já chegou, a versão que falhou é descartada.
+      await wait(retryDelay(attempt++));
+      pending ??= data;
     }
     writing = false;
   }
 
   return {
     // Nunca desiste: começar do zero por engano apagaria o progresso da pessoa.
-    async load() {
-      for (let attempt = 0; ; attempt++) {
-        try {
-          const data = await withTimeout(() => sdk.load(), LOAD_TIMEOUT);
-          loaded = true;
-          return data ?? null;
-        } catch {
-          await wait(retryDelay(attempt));
-        }
-      }
+    // Uma tentativa lenta continua valendo: a primeira resposta boa, de qualquer uma, é usada.
+    load() {
+      return new Promise((resolve) => {
+        let done = false;
+        const attempt = (n) => {
+          if (done) return;
+          let moved = false;
+          const next = () => {
+            if (moved) return;
+            moved = true;
+            clearTimeout(timer);
+            setTimeout(() => attempt(n + 1), retryDelay(n));
+          };
+          const timer = setTimeout(next, LOAD_TIMEOUT);
+          Promise.resolve().then(() => sdk.load()).then((data) => {
+            clearTimeout(timer);
+            if (done) return;
+            done = true;
+            loaded = true;
+            resolve(data ?? null);
+          }, next);
+        };
+        attempt(0);
+      });
     },
     ready() { if (loaded && !readySent) { readySent = true; sdk.ready(); } },
     start() { if (!playing) { playing = true; lastScore = null; sdk.start(); } },
     complete() { if (playing) { playing = false; sdk.complete(); } },
     score(n) { if (n !== lastScore) { lastScore = n; sdk.score(n); } },
-    save(data) { pending = JSON.parse(JSON.stringify(data)); drain(); },
+    save(data) { newest = JSON.parse(JSON.stringify(data)); pending = newest; drain(); },
     onPause(fn) { sdk.onPause(fn); },
     onResume(fn) { sdk.onResume(fn); },
     onMuteChange(fn) { sdk.onMuteChange(fn); },

@@ -1,7 +1,8 @@
 import { wrapAngle } from '../../js/sim/combat.js';
 
 // Jogador automático: atira em quem vê e, sem ninguém à vista, segue a seta do objetivo.
-export function robotInput(game) {
+// Com rush, nunca para de correr até o objetivo e arrasta os inimigos atrás de si.
+export function robotInput(game, { rush = false } = {}) {
   const { player, enemies } = game.state;
   let target = null;
   let best = 14;
@@ -14,6 +15,12 @@ export function robotInput(game) {
   if (target) {
     input.turn = wrapAngle(Math.atan2(target.y - player.y, target.x - player.x) - player.angle);
     input.fire = true;
+    const goal = rush && game.objective();
+    if (goal) {
+      const side = Math.atan2(goal.y - player.y, goal.x - player.x) - (player.angle + input.turn);
+      input.forward = Math.cos(side);
+      input.strafe = Math.sin(side);
+    }
     return input;
   }
   const goal = game.objective();

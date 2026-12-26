@@ -79,8 +79,9 @@ export function createHud(hudRoot, screenRoot) {
   const map = el('button', 'map', hudRoot);
   map.setAttribute('aria-label', 'Abrir o mapa');
   const mini = el('canvas', '', map);
-  pause.addEventListener('click', () => act('pause'));
-  map.addEventListener('click', () => act('map'));
+  // pointerdown, e não click: o navegador não gera click com outro dedo na tela.
+  pause.addEventListener('pointerdown', () => act('pause'));
+  map.addEventListener('pointerdown', () => act('map'));
 
   const icons = { pistol: null };
   for (const name of ['shotgun', 'plasma']) icons[name] = drawSprite(name);
@@ -113,6 +114,7 @@ export function createHud(hudRoot, screenRoot) {
   const sensRow = (sens) => `<div class="row"><span>Olhar</span>${SENS.map((s, i) => `<button data-action="sens${i}" class="${i === sens ? 'on' : ''}">${s}</button>`).join('')}</div>`;
   const button = (action, label, main) => `<button data-action="${action}" class="${main ? 'main' : ''}">${label}</button>`;
   const SCREENS = {
+    loading: () => '<p class="loading">Carregando…</p>',
     rotate: () => '<div class="solid"><div class="phone"></div><h2>Vire o celular para jogar</h2><p>O Setor Zero é jogado com a tela deitada.</p></div>',
     menu: (d) => `<div class="clear"><h1>SETOR ZERO</h1><p>Ache as chaves. Fuja vivo.</p>${button('play', d.hasSave ? 'Continuar' : 'Jogar', true)}
       ${d.hasSave ? button('restart', 'Começar do zero') : '<p>Esquerda: andar · Direita: olhar · TIRO: segure e arraste para mirar</p>'}</div>`,
@@ -125,10 +127,19 @@ export function createHud(hudRoot, screenRoot) {
     badsave: (d) => `<div class="solid"><h2>Não deu para abrir seu progresso</h2><p>${d.reason === 'newer' ? 'Ele foi salvo por uma versão mais nova do jogo. Feche e abra o jogo para atualizar.' : 'O arquivo salvo está ilegível. Ele continua guardado até você decidir.'}</p><div class="row">${button('reload', 'Tentar de novo', true)}${button('wipe', 'Começar do zero')}</div></div>`,
     unsupported: () => '<div class="solid"><h2>Este aparelho não consegue abrir o jogo</h2><p>O Setor Zero precisa de gráficos 3D (WebGL 2) ativados.</p></div>',
   };
-  screenRoot.addEventListener('click', (e) => {
-    const target = e.target.closest('[data-action]');
-    if (target) act(target.dataset.action);
+  // O toque vale quando começa e termina no mesmo botão, mesmo com outros dedos na tela.
+  let pressed = null;
+  screenRoot.addEventListener('pointerdown', (e) => {
+    const button = e.target.closest('[data-action]');
+    if (button) pressed = { button, id: e.pointerId };
   });
+  screenRoot.addEventListener('pointerup', (e) => {
+    if (e.pointerId !== pressed?.id) return;
+    const { button } = pressed;
+    pressed = null;
+    if (button.isConnected && button.contains(document.elementFromPoint(e.clientX, e.clientY))) act(button.dataset.action);
+  });
+  screenRoot.addEventListener('pointercancel', () => { pressed = null; });
 
   return {
     on(action, fn) { handlers[action] = fn; },
